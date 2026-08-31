@@ -5,8 +5,11 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const host = process.env.HOST || '127.0.0.1';
+const isLoopbackHost = host === '127.0.0.1' || host === '::1' || host === 'localhost';
 
 export const config = {
+  host,
   port: parseInt(process.env.PORT || '3334', 10),
   hubRoot: process.env.HUB_ROOT
     ? resolve(process.env.HUB_ROOT)
@@ -21,6 +24,9 @@ export const config = {
   bodyLimit: process.env.BODY_LIMIT || '1mb',
   llmTimeout: parseInt(process.env.LLM_TIMEOUT || '60000', 10),
   maxRunningApps: parseInt(process.env.MAX_RUNNING_APPS || '5', 10),
+  terminalEnabled: process.env.TERMINAL_ENABLED
+    ? process.env.TERMINAL_ENABLED === 'true'
+    : isLoopbackHost,
 
   // Auth — optional (disabled by default for local dev)
   authEnabled: process.env.AUTH_ENABLED === 'true',

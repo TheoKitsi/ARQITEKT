@@ -4,11 +4,16 @@ import { config } from '../config.js';
 import { buildTree, validateProject } from './requirements.js';
 import { evaluateAllConfidence, averageConfidence } from './confidence.js';
 import { parseYaml } from './yaml.js';
+import { checkDrift, getBaseline } from './baseline.js';
+import { findOrphans } from './traceability.js';
+import { buildArtifactIndex, type IndexedArtifactFile } from './artifactIndex.js';
+import { resolveProjectById } from './projects.js';
 import type {
   GateId, GateStatus, GateResult, GateCheck, Gap,
   GateDefinition, PipelineStatus, ConfidenceScore,
   TreeNode, AgentType, RiskLevel,
 } from '../types/project.js';
+import { GATE_IDS } from '../types/project.js';
 
 /* ------------------------------------------------------------------ */
 /*  Gate Definitions (loaded from metamodel.yaml)                      */
@@ -28,16 +33,27 @@ export async function loadGateDefinitions(): Promise<GateDefinition[]> {
     throw new Error('No gates defined in metamodel.yaml');
   }
 
-  gateDefinitions = gates.map((g) => ({
-    id: g.id as GateId,
-    name: g.name as string,
-    from: g.from as GateDefinition['from'],
-    to: g.to as GateDefinition['to'],
-    mandatoryChecks: (g.mandatoryChecks as string[]) ?? [],
-    agents: (g.agents as AgentType[]) ?? [],
-    autoPassThreshold: Number(g.autoPassThreshold) || 90,
-    riskLevel: (g.riskLevel as RiskLevel) ?? 'medium',
-  }));
+  gateDefinitions = gates.map((g) => {
+    const id = g.id as string;
+    if (!GATE_IDS.includes(id as GateId)) {
+      throw new Error(`Unknown gate configured in metamodel.yaml: ${id}`);
+    }
+    const mandatoryChecks = (g.mandatoryChecks as string[]) ?? [];
+    if (mandatoryChecks.length === 0) {
+      throw new Error(`Gate ${id} has no mandatory checks`);
+    }
+
+    return {
+      id: id as GateId,
+      name: g.name as string,
+      from: g.from as GateDefinition['from'],
+      to: g.to as GateDefinition['to'],
+      mandatoryChecks,
+      agents: (g.agents as AgentType[]) ?? [],
+      autoPassThreshold: Number(g.autoPassThreshold) || 90,
+      riskLevel: (g.riskLevel as RiskLevel) ?? 'medium',
+    };
+  });
 
   return gateDefinitions;
 }
@@ -186,7 +202,9 @@ function checkG3(tree: TreeNode[], validationResults: Array<{ ruleId: string; pa
   if (bcNode) {
     for (const sol of bcNode.children) {
       for (const us of sol.children) {
-        const cmpTitles = us.children.map((c) => c.title.toLowerCase());
+        const cmpTitles = us.children
+          .filter((child) => child.type === 'CMP')
+          .map((component) => component.title.toLowerCase());
         if (cmpTitles.length !== new Set(cmpTitles).size) duplicateCount++;
       }
     }
@@ -260,6 +278,95 @@ function checkG5(tree: TreeNode[], validationResults: Array<{ ruleId: string; pa
   return checks;
 }
 
+const REQUIRED_VALIDATION_RULES = Array.from(
+  { length: 25 },
+  (_, index) => `V-${String(index + 1).padStart(3, '0')}`,
+);
+
+/** Run release-evidence checks for G6: Code -> Deployment. */
+async function checkG6(
+  projectId: string,
+  tree: TreeNode[],
+  validationResults: Array<{ ruleId: string; passed: boolean; details?: string }>,
+): Promise<GateCheck[]> {
+  const nodes: TreeNode[] = [];
+  const collect = (items: TreeNode[]) => {
+    for (const node of items) {
+      nodes.push(node);
+      collect(node.children);
+    }
+  };
+  collect(tree);
+
+  const unapproved = nodes.filter(
+    (node) => STATUS_ORDER.indexOf(node.status) < STATUS_ORDER.indexOf('approved'),
+  );
+
+  const evaluatedRuleIds = new Set(validationResults.map((result) => result.ruleId));
+  const missingRules = REQUIRED_VALIDATION_RULES.filter((ruleId) => !evaluatedRuleIds.has(ruleId));
+  const failedRules = [...new Set(
+    validationResults.filter((result) => !result.passed).map((result) => result.ruleId),
+  )];
+
+  let baselinePassed = false;
+  let baselineDetails: string | undefined;
+  const baseline = await getBaseline(projectId);
+  if (!baseline) {
+    baselineDetails = 'No baseline exists';
+  } else {
+    try {
+      const drift = await checkDrift(projectId);
+      baselinePassed = drift.changedArtifacts === 0;
+      if (!baselinePassed) baselineDetails = `${drift.changedArtifacts} artifact(s) drifted from baseline`;
+    } catch (error) {
+      baselineDetails = error instanceof Error ? error.message : 'Baseline drift could not be evaluated';
+    }
+  }
+
+  let orphans: string[] = [];
+  let traceabilityError: string | undefined;
+  try {
+    orphans = await findOrphans(projectId);
+  } catch (error) {
+    traceabilityError = error instanceof Error ? error.message : 'Traceability could not be evaluated';
+  }
+
+  return [
+    {
+      id: 'G6-C1',
+      rule: 'All artifacts have status at least approved',
+      passed: nodes.length > 0 && unapproved.length === 0,
+      details: nodes.length === 0
+        ? 'No artifacts found'
+        : unapproved.length > 0 ? `${unapproved.length} artifact(s) are below approved` : undefined,
+      severity: 'critical',
+    },
+    {
+      id: 'G6-C2',
+      rule: 'Baseline exists and drift report is clean',
+      passed: baselinePassed,
+      details: baselineDetails,
+      severity: 'critical',
+    },
+    {
+      id: 'G6-C3',
+      rule: 'All validation rules V-001 through V-025 pass',
+      passed: missingRules.length === 0 && failedRules.length === 0,
+      details: missingRules.length > 0
+        ? `Validation rules not evaluated: ${missingRules.join(', ')}`
+        : failedRules.length > 0 ? `Validation rules failed: ${failedRules.join(', ')}` : undefined,
+      severity: 'critical',
+    },
+    {
+      id: 'G6-C4',
+      rule: 'Traceability matrix has no orphans',
+      passed: !traceabilityError && orphans.length === 0,
+      details: traceabilityError ?? (orphans.length > 0 ? `Orphaned artifacts: ${orphans.join(', ')}` : undefined),
+      severity: 'critical',
+    },
+  ];
+}
+
 /* ------------------------------------------------------------------ */
 /*  Gap Detection                                                      */
 /* ------------------------------------------------------------------ */
@@ -300,6 +407,7 @@ interface CachedPipelineData {
   tree: TreeNode[];
   validationResults: Array<{ ruleId: string; passed: boolean; details?: string }>;
   allScores: ConfidenceScore[];
+  artifactIndex: Map<string, IndexedArtifactFile>;
 }
 
 /**
@@ -320,7 +428,11 @@ export async function evaluateGate(
   }
 
   const tree = cached?.tree ?? await buildTree(projectId);
-  const validationResults = cached?.validationResults ?? await validateProject(projectId);
+  const artifactIndex = cached?.artifactIndex
+    ?? await buildArtifactIndex(join(await resolveProjectById(projectId), 'requirements'));
+  const allScores = cached?.allScores ?? await evaluateAllConfidence(projectId, tree, artifactIndex);
+  const validationResults = cached?.validationResults
+    ?? await validateProject(projectId, { tree, confidenceScores: allScores, artifactIndex });
 
   // Run gate-specific checks
   let checks: GateCheck[];
@@ -331,14 +443,18 @@ export async function evaluateGate(
     case 'G3_US_TO_CMP': checks = checkG3(tree, validationResults); break;
     case 'G4_CMP_TO_FN': checks = checkG4(tree, validationResults); break;
     case 'G5_FN_TO_CODE': checks = checkG5(tree, validationResults); break;
-    default: checks = [];
+    case 'G6_CODE_TO_DEPLOY': checks = await checkG6(projectId, tree, validationResults); break;
+    default: throw new Error(`Gate ${String(gateId)} has no check implementation`);
+  }
+
+  if (checks.length === 0) {
+    throw new Error(`Gate ${gateId} produced no checks`);
   }
 
   // Identify gaps from failed checks
   const gaps = identifyGaps(gateId, checks, gateDef);
 
   // Calculate confidence (average of all artifacts' confidence at this level)
-  const allScores = cached?.allScores ?? await evaluateAllConfidence(projectId, tree);
   const relevantScores = filterScoresForGate(allScores, tree, gateId);
   const confidence = averageConfidence(relevantScores);
 
@@ -385,9 +501,10 @@ export async function getProjectPipeline(projectId: string): Promise<PipelineSta
 
   // Build expensive data ONCE
   const tree = await buildTree(projectId);
-  const validationResults = await validateProject(projectId);
-  const allScores = await evaluateAllConfidence(projectId, tree);
-  const cached: CachedPipelineData = { tree, validationResults, allScores };
+  const artifactIndex = await buildArtifactIndex(join(await resolveProjectById(projectId), 'requirements'));
+  const allScores = await evaluateAllConfidence(projectId, tree, artifactIndex);
+  const validationResults = await validateProject(projectId, { tree, confidenceScores: allScores, artifactIndex });
+  const cached: CachedPipelineData = { tree, validationResults, allScores, artifactIndex };
 
   const gates: GateResult[] = [];
   let locked = false;
@@ -505,6 +622,7 @@ function filterScoresForGate(
     'G3_US_TO_CMP': ['US', 'CMP'],
     'G4_CMP_TO_FN': ['CMP', 'FN'],
     'G5_FN_TO_CODE': ['FN'],
+    'G6_CODE_TO_DEPLOY': ['BC', 'SOL', 'US', 'CMP', 'FN', 'CONV', 'INF', 'ADR', 'NTF', 'FBK', 'UI'],
   };
 
   const relevantTypes = gateToTypes[gateId] ?? [];

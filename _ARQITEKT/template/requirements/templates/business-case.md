@@ -5,6 +5,8 @@ status: draft
 version: "1.0"
 date: "{DATE}"
 owner: "{OWNER}"
+estimated_effort: "{XS|S|M|L|XL}"
+business_value: 0
 ---
 
 # BC-1: {TITLE}

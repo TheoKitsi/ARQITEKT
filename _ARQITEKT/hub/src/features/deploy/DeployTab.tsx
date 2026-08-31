@@ -23,7 +23,7 @@ import {
   useCodegenMutation,
   useGithubPushMutation,
   useExportIssuesMutation,
-  useBuildDeployMutation,
+  useBuildProjectMutation,
   useGithubActionsMutation,
 } from '@/store/api/deployApi';
 import { useGetModelsQuery } from '@/store/api/chatApi';
@@ -44,7 +44,7 @@ export function DeployTab() {
   const [codegen, { isLoading: generating }] = useCodegenMutation();
   const [githubPush] = useGithubPushMutation();
   const [exportIssues, { isLoading: exporting }] = useExportIssuesMutation();
-  const [buildDeploy, { isLoading: building }] = useBuildDeployMutation();
+  const [buildProject, { isLoading: building }] = useBuildProjectMutation();
   const [githubActions, { isLoading: settingUpCI }] = useGithubActionsMutation();
 
   const modelOptions = useMemo(
@@ -65,7 +65,7 @@ export function DeployTab() {
       action: async () => {
         try {
           const result = await scaffold({ projectId }).unwrap();
-          setLogs(result.filesCreated.length ? result.filesCreated : [result.message ?? 'Scaffold complete']);
+          setLogs(result.logs.length ? result.logs : [`Scaffold complete: ${result.filesCreated} files created`]);
           setShowLogs(true);
         } catch (err) {
           setLogs([`Error: ${err instanceof Error ? err.message : String(err)}`]);
@@ -79,8 +79,8 @@ export function DeployTab() {
     if (!projectId) return;
     setShowCodegenModal(false);
     try {
-      const result = await codegen({ projectId, options: { model: codegenModel } }).unwrap();
-      setLogs(result.filesGenerated.length ? result.filesGenerated : [result.message ?? 'Codegen complete']);
+      const result = await codegen({ projectId, model: codegenModel || undefined }).unwrap();
+      setLogs(result.logs.length ? result.logs : [`Codegen complete: ${result.filesModified} files modified`]);
       setShowLogs(true);
     } catch (err) {
       setLogs([`Error: ${err instanceof Error ? err.message : String(err)}`]);
@@ -120,7 +120,7 @@ export function DeployTab() {
   const handleBuild = async () => {
     if (!projectId) return;
     try {
-      const result = await buildDeploy(projectId).unwrap();
+      const result = await buildProject(projectId).unwrap();
       setLogs([
         result.message ?? 'Build complete',
         `Framework: ${result.framework}`,

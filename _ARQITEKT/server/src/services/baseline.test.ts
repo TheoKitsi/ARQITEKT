@@ -16,15 +16,28 @@ vi.mock('../config.js', () => ({
 vi.mock('./requirements.js', () => ({
   buildTree: vi.fn(),
 }));
+vi.mock('./artifactIndex.js', () => ({
+  buildArtifactIndex: vi.fn(),
+}));
 
 import { readFile, writeFile, mkdir } from 'fs/promises';
 import { setBaseline, getBaseline, checkDrift } from './baseline.js';
 import { buildTree } from './requirements.js';
+import { buildArtifactIndex } from './artifactIndex.js';
 
 const mockReadFile = vi.mocked(readFile);
 const mockWriteFile = vi.mocked(writeFile);
 const mockMkdir = vi.mocked(mkdir);
 const mockBuildTree = vi.mocked(buildTree);
+const mockBuildArtifactIndex = vi.mocked(buildArtifactIndex);
+
+function artifactIndex(bcBody = 'Initial business case body') {
+  return new Map([
+    ['BC-1', { content: `---\nid: BC-1\ntitle: Test Business Case\nstatus: draft\n---\n${bcBody}` }],
+    ['SOL-1', { content: '---\nid: SOL-1\ntitle: Solution One\nstatus: draft\nparent: BC-1\n---\nSolution body' }],
+    ['US-1.1', { content: '---\nid: US-1.1\ntitle: User Story 1.1\nstatus: idea\nparent: SOL-1\n---\nStory body' }],
+  ]) as any;
+}
 
 const SAMPLE_TREE = [
   {
@@ -59,6 +72,7 @@ describe('baseline service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBuildTree.mockResolvedValue(SAMPLE_TREE as any);
+    mockBuildArtifactIndex.mockResolvedValue(artifactIndex());
     mockMkdir.mockResolvedValue(undefined);
     mockWriteFile.mockResolvedValue(undefined);
   });
@@ -93,6 +107,15 @@ describe('baseline service', () => {
       expect(ids).toContain('BC-1');
       expect(ids).toContain('SOL-1');
       expect(ids).toContain('US-1.1');
+    });
+
+    it('should include Markdown body content in artifact hashes', async () => {
+      const first = await setBaseline('001_SOCIAL');
+      mockBuildArtifactIndex.mockResolvedValue(artifactIndex('Changed business case body'));
+      const second = await setBaseline('001_SOCIAL');
+
+      expect(first.artifacts[0].contentHash).not.toBe(second.artifacts[0].contentHash);
+      expect(first.treeHash).not.toBe(second.treeHash);
     });
   });
 
@@ -179,6 +202,19 @@ describe('baseline service', () => {
       expect(report.changedArtifacts).toBeGreaterThan(0);
       const titleChanges = report.drifts.filter((i: any) => i.kind === 'title_changed');
       expect(titleChanges.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('should detect body-only changes', async () => {
+      const baseline = await setBaseline('001_SOCIAL');
+      mockReadFile.mockResolvedValue(JSON.stringify(baseline) as any);
+      mockBuildArtifactIndex.mockResolvedValue(artifactIndex('Body changed without metadata changes'));
+
+      const report = await checkDrift('001_SOCIAL');
+
+      expect(report.drifts).toContainEqual(expect.objectContaining({
+        artifactId: 'BC-1',
+        kind: 'content_changed',
+      }));
     });
   });
 });

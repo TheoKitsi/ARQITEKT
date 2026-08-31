@@ -3,6 +3,7 @@ import { join } from 'path';
 import { createHash } from 'crypto';
 import { resolveProjectById } from './projects.js';
 import { buildTree } from './requirements.js';
+import { buildArtifactIndex, type IndexedArtifactFile } from './artifactIndex.js';
 import type {
   TreeNode,
   Baseline,
@@ -29,7 +30,14 @@ function hashContent(content: string): string {
   return createHash('sha256').update(content, 'utf-8').digest('hex').slice(0, 16);
 }
 
-function flattenTree(nodes: TreeNode[]): BaselineArtifact[] {
+function canonicalizeContent(content: string): string {
+  return content.replace(/\r\n/g, '\n').replace(/\s+$/, '') + '\n';
+}
+
+function flattenTree(
+  nodes: TreeNode[],
+  fileIndex: Map<string, IndexedArtifactFile>,
+): BaselineArtifact[] {
   const artifacts: BaselineArtifact[] = [];
 
   function walk(node: TreeNode) {
@@ -39,7 +47,10 @@ function flattenTree(nodes: TreeNode[]): BaselineArtifact[] {
       title: node.title,
       status: node.status,
       parent: node.parent,
-      contentHash: hashContent(`${node.id}|${node.title}|${node.status}|${node.parent ?? ''}`),
+      contentHash: hashContent(canonicalizeContent(
+        fileIndex.get(node.id)?.content
+          ?? `${node.id}|${node.type}|${node.title}|${node.status}|${node.parent ?? ''}`,
+      )),
       children: node.children.map((c) => c.id),
     });
     for (const child of node.children) {
@@ -72,8 +83,12 @@ async function baselinePath(projectId: string): Promise<string> {
  * Saved as `.arqitekt/baseline.json` inside the project.
  */
 export async function setBaseline(projectId: string): Promise<Baseline> {
-  const tree = await buildTree(projectId);
-  const artifacts = flattenTree(tree);
+  const projectPath = await resolveProjectById(projectId);
+  const [tree, fileIndex] = await Promise.all([
+    buildTree(projectId),
+    buildArtifactIndex(join(projectPath, 'requirements')),
+  ]);
+  const artifacts = flattenTree(tree, fileIndex);
   const treeHash = computeTreeHash(artifacts);
 
   const baseline: Baseline = {
@@ -122,8 +137,12 @@ export async function checkDrift(projectId: string): Promise<DriftReport> {
     throw err;
   }
 
-  const tree = await buildTree(projectId);
-  const currentArtifacts = flattenTree(tree);
+  const projectPath = await resolveProjectById(projectId);
+  const [tree, fileIndex] = await Promise.all([
+    buildTree(projectId),
+    buildArtifactIndex(join(projectPath, 'requirements')),
+  ]);
+  const currentArtifacts = flattenTree(tree, fileIndex);
 
   const baselineMap = new Map(baseline.artifacts.map((a) => [a.id, a]));
   const currentMap = new Map(currentArtifacts.map((a) => [a.id, a]));

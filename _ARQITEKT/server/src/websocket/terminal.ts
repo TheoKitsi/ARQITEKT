@@ -2,6 +2,7 @@ import type { WebSocket } from 'ws';
 import * as pty from 'node-pty';
 import { platform } from 'os';
 import { randomBytes } from 'crypto';
+import { createChildEnvironment } from '../services/childEnvironment.js';
 
 /* ------------------------------------------------------------------ */
 /*  Per-client PTY sessions                                            */
@@ -78,7 +79,7 @@ export function createTerminalSession(
     cols,
     rows,
     cwd,
-    env: { ...process.env } as Record<string, string>,
+    env: createChildEnvironment({ TERM: 'xterm-256color' }),
   });
 
   const session: PtySession = {

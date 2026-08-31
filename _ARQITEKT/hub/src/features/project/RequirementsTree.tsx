@@ -105,6 +105,7 @@ function TreeNodeRow({
   onOpen,
   onKeyDown,
 }: TreeNodeRowProps) {
+  const { t } = useTranslation();
   const hierarchyChildren = (node.children ?? []).filter((c) =>
     HIERARCHY_TYPES.has(c.type),
   );
@@ -172,8 +173,7 @@ function TreeNodeRow({
             className={styles.editBtn}
             type="button"
             onClick={(e) => { e.stopPropagation(); onOpen(node); }}
-            aria-label={`Edit ${node.title}`}
-            tabIndex={-1}
+            aria-label={`${t('edit')} ${node.title}`}
           >
             <Pencil size={12} />
           </button>
@@ -220,6 +220,7 @@ function CrossCuttingRow({
   onOpen,
   onKeyDown,
 }: CrossCuttingRowProps) {
+  const { t } = useTranslation();
   const isSelected = selectedId === node.id;
 
   const rowClasses = [
@@ -265,8 +266,7 @@ function CrossCuttingRow({
             className={styles.editBtn}
             type="button"
             onClick={(e) => { e.stopPropagation(); onOpen(node); }}
-            aria-label={`Edit ${node.title}`}
-            tabIndex={-1}
+            aria-label={`${t('edit')} ${node.title}`}
           >
             <Pencil size={12} />
           </button>

@@ -1,10 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Play, ExternalLink, Globe, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRightCircle } from 'lucide-react';
+import { Play, ExternalLink, Globe, ArrowRightCircle } from 'lucide-react';
 import type { Project } from '@/store/api/projectsApi';
 import { useMigrateProjectMutation } from '@/store/api/projectsApi';
 import { useAppStartMutation, useAppStatusQuery } from '@/store/api/deployApi';
-import { useGetPipelineQuery } from '@/store/api/pipelineApi';
 import { Badge, type LifecycleStage } from '@/components/ui/Badge';
 import { useToast } from '@/components/ui/Toast';
 import styles from './ProjectCard.module.css';
@@ -28,17 +27,6 @@ export function ProjectCard({ project }: ProjectCardProps) {
   // Detect imported projects without ARQITEKT requirements structure
   const { bc, sol, us, cmp, fn } = project.stats;
   const hasRequirements = bc + sol + us + cmp + fn > 0;
-
-  // Pipeline gate status — skip for projects without requirements
-  const { data: pipeline } = useGetPipelineQuery(project.id, { skip: !hasRequirements });
-
-  // Find the current (first non-passed) gate
-  const currentGate = pipeline?.gates.find(
-    (g) => g.status !== 'passed' && g.status !== 'overridden',
-  );
-  const allGatesPassed = pipeline?.gates.length
-    ? pipeline.gates.every((g) => g.status === 'passed' || g.status === 'overridden')
-    : false;
 
   // Readiness from project data — show authored progress
   const { authored, approved } = project.readiness;
@@ -153,34 +141,6 @@ export function ProjectCard({ project }: ProjectCardProps) {
           <span className={styles.readinessHint}>
             {t('readinessOfPercent', { approved, authored })}
           </span>
-        </div>
-      )}
-
-      {/* Gate indicator — only for projects with requirements */}
-      {hasRequirements && pipeline && (
-        <div className={styles.gateRow}>
-          {allGatesPassed ? (
-            <>
-              <ShieldCheck size={14} className={styles.gatePassed} />
-              <span className={styles.gateText}>{t('gateStatusPassed')}</span>
-            </>
-          ) : currentGate ? (
-            <>
-              {currentGate.status === 'failed' ? (
-                <ShieldAlert size={14} className={styles.gateFailed} />
-              ) : (
-                <ShieldQuestion size={14} className={styles.gatePending} />
-              )}
-              <span className={styles.gateText}>
-                {currentGate.name}
-              </span>
-              <span className={`${styles.gateStatus} ${
-                currentGate.status === 'failed' ? styles.gateStatusRed : styles.gateStatusYellow
-              }`}>
-                {currentGate.status === 'failed' ? t('gateStatusFailed') : t('gateStatusPending')}
-              </span>
-            </>
-          ) : null}
         </div>
       )}
 

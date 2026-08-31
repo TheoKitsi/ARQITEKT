@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import { join } from 'path';
 import { stat } from 'fs/promises';
 import { config } from '../config.js';
+import { createChildEnvironment } from './childEnvironment.js';
 import { resolveProjectById } from './projects.js';
 
 // ---------------------------------------------------------------------------
@@ -163,6 +164,7 @@ export async function startApp(projectId: string): Promise<StartResult> {
     cwd: appDir,
     shell: process.platform === 'win32',
     stdio: 'pipe',
+    env: createChildEnvironment({ NODE_ENV: 'development', PORT: port.toString() }),
   });
 
   if (child.pid == null) {
@@ -221,7 +223,7 @@ export async function stopApp(projectId: string): Promise<StopResult> {
     if (process.platform === 'win32') {
       // On Windows we must kill the entire process tree
       spawn('taskkill', ['/pid', pid.toString(), '/T', '/F'], {
-        shell: true,
+        shell: false,
         stdio: 'ignore',
       });
     } else {
@@ -274,7 +276,7 @@ export function stopAllApps(): void {
     try {
       if (process.platform === 'win32') {
         spawn('taskkill', ['/pid', entry.pid.toString(), '/T', '/F'], {
-          shell: true,
+          shell: false,
           stdio: 'ignore',
         });
       } else {

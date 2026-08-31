@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import {
   useGetPipelineQuery,
-  useEvaluateGateMutation,
   type GateResult,
   type GateId,
 } from '@/store/api/pipelineApi';
@@ -34,9 +33,10 @@ const STAGE_KEYS: Record<string, string> = {
   CMP: 'stageCMP',
   FN: 'stageFN',
   CODE: 'stageCode',
+  DEPLOY: 'stageDeploy',
 };
 
-const STAGE_ORDER = ['IDEA', 'BC', 'SOL', 'US', 'CMP', 'FN', 'CODE'];
+const STAGE_ORDER = ['IDEA', 'BC', 'SOL', 'US', 'CMP', 'FN', 'CODE', 'DEPLOY'];
 
 const GATE_BETWEEN: Record<string, GateId> = {
   'IDEA-BC': 'G0_IDEA_TO_BC',
@@ -45,6 +45,7 @@ const GATE_BETWEEN: Record<string, GateId> = {
   'US-CMP': 'G3_US_TO_CMP',
   'CMP-FN': 'G4_CMP_TO_FN',
   'FN-CODE': 'G5_FN_TO_CODE',
+  'CODE-DEPLOY': 'G6_CODE_TO_DEPLOY',
 };
 
 /* ------------------------------------------------------------------ */
@@ -53,44 +54,45 @@ const GATE_BETWEEN: Record<string, GateId> = {
 
 export function PipelineView({ projectId, onStageClick }: PipelineViewProps) {
   const { t } = useTranslation();
-  const { data: pipeline, isLoading, isError, refetch } = useGetPipelineQuery(projectId);
-  const [evaluateGate, { isLoading: isEvaluating }] = useEvaluateGateMutation();
+  const { data: pipeline, isLoading, isFetching, isError, refetch } = useGetPipelineQuery(projectId);
   const [selectedGate, setSelectedGate] = useState<GateResult | null>(null);
 
   const handleRefresh = useCallback(async () => {
-    const gateIds: GateId[] = [
-      'G0_IDEA_TO_BC', 'G1_BC_TO_SOL', 'G2_SOL_TO_US',
-      'G3_US_TO_CMP', 'G4_CMP_TO_FN', 'G5_FN_TO_CODE',
-    ];
-    await Promise.all(gateIds.map((gateId) => evaluateGate({ projectId, gateId })));
-    refetch();
-  }, [projectId, evaluateGate, refetch]);
+    await refetch();
+  }, [refetch]);
 
   const getGateResult = useCallback((gateId: GateId): GateResult | undefined => {
     return pipeline?.gates.find((g) => g.gateId === gateId);
   }, [pipeline]);
 
-  if (isLoading) {
-    return (
-      <div className={styles.center}>
-        <Spinner size="sm" />
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className={styles.center}>
-        <span className={styles.errorText}>{t('errorLoad')}</span>
-      </div>
-    );
-  }
-
   return (
     <div className={styles.pipeline}>
-      {/* Compact dot strip */}
-      <div className={styles.stages}>
-        {STAGE_ORDER.map((stage, i) => {
+      <div className={styles.pipelineHeader}>
+        <span className={styles.pipelineLabel}>{t('pipeline')}</span>
+        <div className={styles.meta}>
+          {pipeline && <ConfidenceBadge score={pipeline.overallConfidence} />}
+          <Button
+            variant="text"
+            size="sm"
+            icon={<RefreshCw size={12} />}
+            onClick={handleRefresh}
+            loading={isFetching}
+          >
+            {t('evaluate')}
+          </Button>
+        </div>
+      </div>
+
+      <div className={styles.stages} aria-label={t('pipeline')}>
+        {isLoading ? (
+          <div className={styles.center} role="status" aria-label={t('loading', 'Loading...')}>
+            <Spinner size="sm" />
+          </div>
+        ) : isError ? (
+          <div className={styles.center}>
+            <span className={styles.errorText}>{t('errorLoad')}</span>
+          </div>
+        ) : STAGE_ORDER.map((stage, i) => {
           const nextStage = STAGE_ORDER[i + 1];
           const gateKey = `${stage}-${nextStage}`;
           const gateId = nextStage ? GATE_BETWEEN[gateKey] : undefined;
@@ -148,19 +150,6 @@ export function PipelineView({ projectId, onStageClick }: PipelineViewProps) {
           );
         })}
 
-        {/* Right side: overall + refresh */}
-        <div className={styles.meta}>
-          {pipeline && <ConfidenceBadge score={pipeline.overallConfidence} />}
-          <Button
-            variant="text"
-            size="sm"
-            icon={<RefreshCw size={12} />}
-            onClick={handleRefresh}
-            loading={isEvaluating}
-          >
-            {t('evaluate')}
-          </Button>
-        </div>
       </div>
 
       {/* Gate detail slide-in (kept) */}

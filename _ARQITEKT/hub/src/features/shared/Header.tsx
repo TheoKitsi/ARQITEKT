@@ -20,7 +20,6 @@ import styles from './Header.module.css';
 export function Header() {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
-  const language = useAppSelector((s) => s.ui.language);
   const theme = useAppSelector((s) => s.ui.theme);
   const sessionMode = useAppSelector((s) => s.auth.sessionMode);
   const { data: ghStatus } = useGetGithubStatusQuery();
@@ -34,11 +33,12 @@ export function Header() {
   const menuRef = useRef<HTMLDivElement>(null);
   const projectMatch = useMatch('/projects/:projectId/*');
   const activeProjectId = projectMatch?.params.projectId;
+  const language: Language = i18n.resolvedLanguage === 'en' ? 'en' : 'de';
 
   const toggleLang = () => {
     const next: Language = language === 'de' ? 'en' : 'de';
+    void i18n.changeLanguage(next);
     dispatch(setLanguage(next));
-    i18n.changeLanguage(next);
   };
 
   const handleLogout = async () => {

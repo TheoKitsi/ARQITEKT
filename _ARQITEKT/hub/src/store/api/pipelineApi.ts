@@ -10,7 +10,8 @@ export type GateId =
   | 'G2_SOL_TO_US'
   | 'G3_US_TO_CMP'
   | 'G4_CMP_TO_FN'
-  | 'G5_FN_TO_CODE';
+  | 'G5_FN_TO_CODE'
+  | 'G6_CODE_TO_DEPLOY';
 
 export type GateStatus = 'passed' | 'failed' | 'pending' | 'overridden' | 'locked';
 export type AgentType = 'socratic' | 'devils_advocate' | 'constraint' | 'example' | 'boundary';

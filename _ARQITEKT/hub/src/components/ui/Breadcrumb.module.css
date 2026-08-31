@@ -1,5 +1,7 @@
 .breadcrumb {
   font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .list {
@@ -9,11 +11,13 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  min-width: 0;
 }
 
 .item {
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 
 .link {
@@ -30,6 +34,9 @@
 .current {
   color: var(--color-text-primary, #e6edf3);
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .separator {

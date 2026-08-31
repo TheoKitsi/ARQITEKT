@@ -1,8 +1,7 @@
-import { readFile, writeFile, readdir, stat as fsStat } from 'fs/promises';
 import { join } from 'path';
 import { resolveProjectById } from './projects.js';
 import { buildTree } from './requirements.js';
-import { parseFrontmatter } from './frontmatter.js';
+import { buildArtifactIndex, type IndexedArtifactFile } from './artifactIndex.js';
 import type { TreeNode, ConfidenceScore } from '../types/project.js';
 
 /* ------------------------------------------------------------------ */
@@ -194,108 +193,6 @@ function evaluateBoundary(body: string, nodeType: string): number {
 /*  Helper: Build file index for all artifacts (single pass)           */
 /* ------------------------------------------------------------------ */
 
-interface ArtifactFile {
-  body: string;
-  filePath: string;
-}
-
-/**
- * Scan requirements directory once and build a map of artifactId -> { body, filePath }.
- * Replaces the old per-artifact recursive findArtifactBody.
- */
-async function buildFileIndex(reqPath: string): Promise<Map<string, ArtifactFile>> {
-  const index = new Map<string, ArtifactFile>();
-
-  async function scan(dir: string): Promise<void> {
-    let entries: string[];
-    try {
-      entries = await readdir(dir);
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      const fullPath = join(dir, entry);
-      let info;
-      try {
-        info = await fsStat(fullPath);
-      } catch {
-        continue;
-      }
-
-      if (info.isDirectory()) {
-        await scan(fullPath);
-      } else if (entry.endsWith('.md') && !entry.startsWith('_') && !entry.startsWith('.')) {
-        try {
-          const content = await readFile(fullPath, 'utf-8');
-          const { data: fm, body } = parseFrontmatter(content);
-          if (fm.id) {
-            index.set(String(fm.id), { body, filePath: fullPath });
-          }
-        } catch {
-          continue;
-        }
-      }
-    }
-  }
-
-  await scan(reqPath);
-  return index;
-}
-
-/**
- * Find artifact body from a pre-built file index (fast) or fall back to
- * recursive search (single-artifact queries).
- */
-async function findArtifactBody(
-  reqPath: string,
-  artifactId: string,
-  fileIndex?: Map<string, ArtifactFile>,
-): Promise<ArtifactFile | null> {
-  // Fast path: use pre-built index
-  if (fileIndex) {
-    return fileIndex.get(artifactId) ?? null;
-  }
-
-  // Slow path: recursive search for single-artifact queries
-  async function search(dir: string): Promise<ArtifactFile | null> {
-    let entries: string[];
-    try {
-      entries = await readdir(dir);
-    } catch {
-      return null;
-    }
-
-    for (const entry of entries) {
-      const fullPath = join(dir, entry);
-      let info;
-      try {
-        info = await fsStat(fullPath);
-      } catch {
-        continue;
-      }
-
-      if (info.isDirectory()) {
-        const result = await search(fullPath);
-        if (result) return result;
-      } else if (entry.endsWith('.md') && !entry.startsWith('_') && !entry.startsWith('.')) {
-        try {
-          const content = await readFile(fullPath, 'utf-8');
-          const { data: fm, body } = parseFrontmatter(content);
-          if (fm.id === artifactId) {
-            return { body, filePath: fullPath };
-          }
-        } catch {
-          continue;
-        }
-      }
-    }
-    return null;
-  }
-
-  return search(reqPath);
-}
-
 /* ------------------------------------------------------------------ */
 /*  Public API                                                         */
 /* ------------------------------------------------------------------ */
@@ -307,11 +204,11 @@ async function findArtifactBody(
 export async function evaluateConfidence(
   projectId: string,
   artifactId: string,
-  cached?: { tree: TreeNode[]; reqPath: string; fileIndex: Map<string, ArtifactFile> },
+  cached?: { tree: TreeNode[]; reqPath: string; fileIndex: Map<string, IndexedArtifactFile> },
 ): Promise<ConfidenceScore> {
   const tree = cached?.tree ?? await buildTree(projectId);
   const reqPath = cached?.reqPath ?? join(await resolveProjectById(projectId), 'requirements');
-  const fileIndex = cached?.fileIndex;
+  const fileIndex = cached?.fileIndex ?? await buildArtifactIndex(reqPath);
 
   // Find the node in the tree
   let foundNode: TreeNode | null = null;
@@ -342,7 +239,7 @@ export async function evaluateConfidence(
   const siblings: TreeNode[] = foundSiblings;
 
   // Get body content
-  const artifactData = await findArtifactBody(reqPath, artifactId, fileIndex);
+  const artifactData = fileIndex.get(artifactId);
   const body = artifactData?.body ?? '';
 
   // Evaluate each dimension
@@ -369,11 +266,6 @@ export async function evaluateConfidence(
     lastEvaluated: new Date().toISOString(),
   };
 
-  // Write confidence back to frontmatter
-  if (artifactData?.filePath) {
-    await writeConfidenceToFrontmatter(artifactData.filePath, result);
-  }
-
   return result;
 }
 
@@ -384,10 +276,11 @@ export async function evaluateConfidence(
 export async function evaluateAllConfidence(
   projectId: string,
   prebuiltTree?: TreeNode[],
+  prebuiltFileIndex?: Map<string, IndexedArtifactFile>,
 ): Promise<ConfidenceScore[]> {
   const tree = prebuiltTree ?? await buildTree(projectId);
   const reqPath = join(await resolveProjectById(projectId), 'requirements');
-  const fileIndex = await buildFileIndex(reqPath);
+  const fileIndex = prebuiltFileIndex ?? await buildArtifactIndex(reqPath);
   const cached = { tree, reqPath, fileIndex };
   const scores: ConfidenceScore[] = [];
 
@@ -414,44 +307,4 @@ export function averageConfidence(scores: ConfidenceScore[]): number {
   if (scores.length === 0) return 0;
   const total = scores.reduce((sum, s) => sum + s.overall, 0);
   return Math.round(total / scores.length);
-}
-
-/* ------------------------------------------------------------------ */
-/*  Frontmatter writer                                                 */
-/* ------------------------------------------------------------------ */
-
-async function writeConfidenceToFrontmatter(
-  filePath: string,
-  score: ConfidenceScore,
-): Promise<void> {
-  const content = await readFile(filePath, 'utf-8');
-  const { data: fm, body } = parseFrontmatter(content);
-
-  // Update frontmatter fields
-  fm.confidence = score.overall;
-  fm.confidence_details = {
-    structural: score.structural,
-    semantic: score.semantic,
-    consistency: score.consistency,
-    boundary: score.boundary,
-  };
-  fm.last_evaluated = score.lastEvaluated;
-
-  // Rebuild the file
-  const fmLines: string[] = [];
-  for (const [key, value] of Object.entries(fm)) {
-    if (key === 'confidence_details' && typeof value === 'object' && value !== null) {
-      fmLines.push('confidence_details:');
-      for (const [dk, dv] of Object.entries(value as Record<string, unknown>)) {
-        fmLines.push(`  ${dk}: ${dv}`);
-      }
-    } else if (Array.isArray(value)) {
-      fmLines.push(`${key}: [${value.join(', ')}]`);
-    } else {
-      fmLines.push(`${key}: ${typeof value === 'string' && value.includes(' ') ? `"${value}"` : value}`);
-    }
-  }
-
-  const newContent = `---\n${fmLines.join('\n')}\n---\n${body}`;
-  await writeFile(filePath, newContent, 'utf-8');
 }

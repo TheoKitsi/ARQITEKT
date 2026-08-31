@@ -171,6 +171,30 @@ code, pre {
   font-family: var(--font-mono);
   font-size: 13px;
 }
+
+.arq-solution-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: var(--space-6);
+  min-height: calc(100vh - 100px);
+}
+
+.arq-solution-sidebar {
+  border-right: 1px solid var(--color-border);
+  padding-right: var(--space-4);
+}
+
+@media (max-width: 720px) {
+  .arq-solution-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arq-solution-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+    padding: 0 0 var(--space-4);
+  }
+}
 `;
 }
 
@@ -254,8 +278,8 @@ function genSolLayout(sol: TreeNode): string {
 
 export default function ${fnName}({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 'var(--space-6)', minHeight: 'calc(100vh - 100px)' }}>
-      <aside style={{ borderRight: '1px solid var(--color-border)', paddingRight: 'var(--space-4)' }}>
+    <div className="arq-solution-layout">
+      <aside className="arq-solution-sidebar">
         <h2 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-brand-gold)', marginBottom: 'var(--space-4)' }}>
           ${sol.id}: ${safe(sol.title, 60)}
         </h2>
@@ -465,7 +489,7 @@ export async function scaffoldProject(
     ? bcNode.children.filter((c) => c.type === 'SOL')
     : tree.filter((n) => n.type === 'SOL');
 
-  const projectName = projectId
+  const projectName = project?.config.name || projectId
     .replace(/^\d{3}_/, '')
     .replace(/_/g, ' ');
 

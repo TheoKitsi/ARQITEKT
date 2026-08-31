@@ -44,6 +44,7 @@
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
+  flex-wrap: wrap;
 }
 
 /* ---- Lifecycle filter chips ---- */
@@ -100,7 +101,7 @@
 }
 
 .searchBox:focus-within {
-  border-color: var(--color-gold);
+  border-color: var(--color-brand-gold);
 }
 
 .searchInput {
@@ -131,7 +132,7 @@
 /* ---- Grid ---- */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: var(--space-4);
 }
 
@@ -180,4 +181,57 @@
   color: var(--color-text-secondary);
   max-width: 400px;
   margin-bottom: var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .actionsBar,
+  .content {
+    padding: var(--space-4);
+  }
+
+  .actionsLeft {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    gap: var(--space-2);
+  }
+
+  .actionsLeft > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .actionsLeft > * {
+    justify-content: center;
+  }
+
+  .sectionTitle {
+    margin-bottom: var(--space-4);
+  }
+
+  .filterRow {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: var(--space-1);
+    scrollbar-width: none;
+  }
+
+  .filterRow::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filterChip {
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .searchBox {
+    max-width: none;
+    min-width: min(100%, 240px);
+  }
+
+  .sortSelect {
+    flex: 1;
+  }
 }

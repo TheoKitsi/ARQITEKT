@@ -104,6 +104,7 @@ export function HubDashboard() {
                 type="button"
                 className={`${styles.filterChip} ${lifecycleFilter === f ? styles.filterChipActive : ''}`}
                 onClick={() => setLifecycleFilter(f)}
+                aria-pressed={lifecycleFilter === f}
               >
                 {f === 'all' ? t('filterAllProjects') : t(f)}
               </button>
@@ -122,12 +123,14 @@ export function HubDashboard() {
                 placeholder={t('searchProjects')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label={t('searchProjects')}
               />
             </div>
             <select
               className={styles.sortSelect}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'name' | 'lifecycle')}
+              aria-label={t('sortName')}
             >
               <option value="name">{t('sortName')}</option>
               <option value="lifecycle">{t('sortLifecycle')}</option>

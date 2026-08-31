@@ -158,12 +158,12 @@ deployRouter.post('/:id/store/build', requireRole('editor'), async (req, res) =>
   });
 });
 
-// POST /api/projects/:id/build-deploy — build the project app
-deployRouter.post('/:id/build-deploy', requireRole('editor'), async (req, res, next) => {
+// POST /api/projects/:id/build — build locally; deployment is a separate gated operation
+deployRouter.post('/:id/build', requireRole('editor'), async (req, res, next) => {
   try {
     const projectId = req.params.id as string;
     const result = await buildProject(projectId);
-    recordAudit(projectId, 'project.deployed', req.ip ?? 'unknown', undefined, {
+    recordAudit(projectId, 'project.built', req.ip ?? 'unknown', undefined, {
       framework: result.framework,
       success: result.success,
       durationMs: result.durationMs,

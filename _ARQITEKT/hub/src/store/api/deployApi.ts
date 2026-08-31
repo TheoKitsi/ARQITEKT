@@ -6,26 +6,26 @@ import { baseApi } from './baseApi';
 
 export interface ScaffoldRequest {
   projectId: string;
-  template?: string;
-  options?: Record<string, unknown>;
+  force?: boolean;
 }
 
 export interface ScaffoldResult {
   success: boolean;
-  filesCreated: string[];
-  message?: string;
+  outputPath: string;
+  filesCreated: number;
+  logs: string[];
 }
 
 export interface CodegenRequest {
   projectId: string;
-  scope?: string;
-  options?: Record<string, unknown>;
+  model?: string;
 }
 
 export interface CodegenResult {
   success: boolean;
-  filesGenerated: string[];
-  message?: string;
+  filesProcessed: number;
+  filesModified: number;
+  logs: string[];
 }
 
 export interface AppStatusResult {
@@ -79,7 +79,7 @@ export interface StoreBuildResult {
   errors?: string[];
 }
 
-export interface BuildDeployResult {
+export interface BuildResult {
   success: boolean;
   framework: string;
   output: string;
@@ -189,9 +189,9 @@ const deployApi = baseApi.injectEndpoints({
       }),
     }),
 
-    buildDeploy: builder.mutation<BuildDeployResult, string>({
+    buildProject: builder.mutation<BuildResult, string>({
       query: (projectId) => ({
-        url: `/projects/${projectId}/build-deploy`,
+        url: `/projects/${projectId}/build`,
         method: 'POST',
       }),
     }),
@@ -218,7 +218,7 @@ export const {
   useAppLogsQuery,
   useGithubPushMutation,
   useExportIssuesMutation,
-  useBuildDeployMutation,
+  useBuildProjectMutation,
   useGithubActionsMutation,
   useGitStatusQuery,
 } = deployApi;

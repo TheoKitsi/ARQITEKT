@@ -30,20 +30,31 @@ export async function buildTree(projectId: string): Promise<TreeNode[]> {
       children: [],
     };
 
-    // Read solutions
-    bcNode.children = await readEntities(reqPath, 'solutions', 'SOL');
+    // Each artifact directory is read once; hierarchy linking happens in memory.
+    const [solutions, stories, components, uiSpecs, functions, conversations] = await Promise.all([
+      readEntities(reqPath, 'solutions', 'SOL'),
+      readEntities(reqPath, 'user-stories', 'US'),
+      readEntities(reqPath, 'components', 'CMP'),
+      readEntities(reqPath, 'ui-specs', 'UI'),
+      readEntities(reqPath, 'functions', 'FN'),
+      readEntities(reqPath, 'conversations', 'CONV'),
+    ]);
 
-    // For each solution, read user stories
+    bcNode.children = solutions;
+
     for (const sol of bcNode.children) {
-      sol.children = await readEntities(reqPath, 'user-stories', 'US', sol.id);
+      sol.children = stories.filter((story) => belongsTo(story, sol.id));
       for (const us of sol.children) {
-        // Read conversations as children of user stories
-        const convs = await readEntities(reqPath, 'conversations', 'CONV', us.id);
-        us.children = await readEntities(reqPath, 'components', 'CMP', us.id);
-        us.children.push(...convs);
+        us.children = [
+          ...components.filter((component) => belongsTo(component, us.id)),
+          ...uiSpecs.filter((uiSpec) => belongsTo(uiSpec, us.id)),
+        ];
         for (const cmp of us.children) {
           if (cmp.type === 'CMP') {
-            cmp.children = await readEntities(reqPath, 'functions', 'FN', cmp.id);
+            cmp.children = functions.filter((fn) => belongsTo(fn, cmp.id));
+            for (const fn of cmp.children) {
+              fn.children = conversations.filter((conversation) => belongsTo(conversation, fn.id));
+            }
           }
         }
       }
@@ -70,6 +81,10 @@ export async function buildTree(projectId: string): Promise<TreeNode[]> {
   }
 
   return nodes;
+}
+
+function belongsTo(node: TreeNode, parentId: string): boolean {
+  return !node.parent || node.parent === parentId;
 }
 
 /**

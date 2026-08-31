@@ -13,6 +13,7 @@ export interface UsageEntry {
   latencyMs: number;
   streaming: boolean;
   projectId?: string;
+  task?: string;
 }
 
 export interface UsageSummary {

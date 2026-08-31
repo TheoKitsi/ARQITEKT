@@ -3,14 +3,11 @@ import { validate, evaluateGateSchema, overrideGateSchema } from '../middleware/
 import { evaluateGate, getProjectPipeline, overrideGate, getAllGaps } from '../services/pipeline.js';
 import { evaluateConfidence, evaluateAllConfidence } from '../services/confidence.js';
 import { recordAudit } from '../services/audit.js';
-import type { GateId } from '../types/project.js';
+import { GATE_IDS, type GateId } from '../types/project.js';
 
 export const pipelineRouter = Router();
 
-const VALID_GATES = new Set([
-  'G0_IDEA_TO_BC', 'G1_BC_TO_SOL', 'G2_SOL_TO_US',
-  'G3_US_TO_CMP', 'G4_CMP_TO_FN', 'G5_FN_TO_CODE',
-]);
+const VALID_GATES = new Set<string>(GATE_IDS);
 
 /* ------------------------------------------------------------------ */
 /*  Pipeline overview                                                  */

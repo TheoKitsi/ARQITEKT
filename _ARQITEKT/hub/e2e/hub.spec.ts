@@ -4,12 +4,12 @@ import { gotoDashboard } from './helpers';
 test.describe('Hub Dashboard', () => {
   test('loads the dashboard', async ({ page }) => {
     await gotoDashboard(page);
-    await expect(page.getByRole('heading', { name: 'ARQITEKT Hub' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Projekte|Projects/, level: 2 })).toBeVisible();
   });
 
   test('navigates to project detail', async ({ page }) => {
     await gotoDashboard(page);
-    await page.getByRole('link', { name: 'Social' }).click();
+    await page.locator('article[role="link"]').first().click();
     await expect(page).toHaveURL(/\/projects\//);
   });
 

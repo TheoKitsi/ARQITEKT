@@ -5,6 +5,29 @@
 .pipeline {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-bg2);
+  overflow: hidden;
+}
+
+.pipelineHeader {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pipelineLabel {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
 /* ---- Dot strip row ---- */
@@ -12,8 +35,10 @@
   display: flex;
   align-items: center;
   gap: 0;
-  padding: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
   overflow-x: auto;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-inline: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--color-surface-bg4) transparent;
 }
@@ -33,6 +58,7 @@
   align-items: center;
   gap: 0;
   flex-shrink: 0;
+  scroll-snap-align: start;
 }
 
 .stageLabel {
@@ -62,8 +88,8 @@
 
 /* ---- Gate dot ---- */
 .dot {
-  width: 20px;
-  height: 20px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 2px solid var(--color-border);
   background-color: var(--color-surface-bg3);
@@ -78,7 +104,7 @@
 }
 
 .dot:hover {
-  transform: scale(1.4);
+  transform: scale(1.12);
 }
 
 .dot:focus-visible {
@@ -167,8 +193,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-left: auto;
-  padding-left: var(--space-3);
   flex-shrink: 0;
 }
 
@@ -184,4 +208,30 @@
   font-size: var(--font-size-xs);
   color: var(--color-red);
   margin: 0;
+}
+
+@media (max-width: 640px) {
+  .stages {
+    padding: var(--space-2);
+  }
+
+  .stageLabel {
+    min-height: 44px;
+    padding-inline: var(--space-2);
+  }
+
+  .dot {
+    width: 40px;
+    height: 40px;
+  }
+
+  .line {
+    width: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    transition: none;
+  }
 }

@@ -18,7 +18,7 @@
 /* ---- Action grid ---- */
 .actionGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: var(--space-4);
 }
 
@@ -118,4 +118,23 @@
   line-height: 1.6;
   color: #e6edf3;
   white-space: pre-wrap;
+}
+
+@media (max-width: 560px) {
+  .tab {
+    gap: var(--space-3);
+  }
+
+  .modalFooter {
+    flex-wrap: wrap;
+  }
+
+  .modalFooter > * {
+    flex: 1;
+  }
+
+  .logPre {
+    max-height: 55vh;
+    padding: var(--space-3);
+  }
 }

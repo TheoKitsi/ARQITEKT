@@ -280,3 +280,36 @@
   color: var(--color-brand-gold);
   background-color: rgba(255, 215, 0, 0.04);
 }
+
+@media (max-width: 560px) {
+  .welcome {
+    padding: var(--space-2) 0;
+    align-items: flex-start;
+  }
+
+  .guidedCard {
+    padding: var(--space-5);
+  }
+
+  .nodeHeader {
+    flex-wrap: wrap;
+  }
+
+  .nodeTitle {
+    flex-basis: calc(100% - 100px);
+  }
+
+  .editBtn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .addChildBtn {
+    min-height: 40px;
+    margin-left: 0;
+  }
+
+  .childGrid {
+    grid-template-columns: 1fr;
+  }
+}

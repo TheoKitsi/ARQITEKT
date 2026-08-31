@@ -184,7 +184,7 @@ const log = createLogger('github');
 
 function runGit(args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const proc = spawn('git', args, { cwd, shell: true });
+    const proc = spawn('git', args, { cwd, shell: false });
     let stdout = '';
     let stderr = '';
     proc.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });

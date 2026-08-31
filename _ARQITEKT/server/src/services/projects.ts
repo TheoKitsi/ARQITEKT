@@ -310,7 +310,7 @@ export async function createProject(
       description,
       lifecycle: 'planning',
     },
-    stats: { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 },
+    stats: { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 },
     readiness: { authored: 0, approved: 0 },
   };
 }
@@ -432,7 +432,7 @@ export async function importProject(
     path: projectPath,
     mode: 'local',
     config: { name, codename, description, lifecycle: 'planning' },
-    stats: { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 },
+    stats: { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 },
     readiness: { authored: 0, approved: 0 },
   };
 }
@@ -663,11 +663,18 @@ export async function resolveProjectById(projectId: string): Promise<string> {
   return join(config.workspaceRoot, projectId);
 }
 
+/** Resolve only projects explicitly present in the registry. */
+export async function resolveRegisteredProjectById(projectId: string): Promise<string | null> {
+  const registry = await loadRegistry();
+  const entry = registry.find((candidate) => candidate.id === projectId);
+  return entry ? resolveProjectPath(entry) : null;
+}
+
 /**
  * Count requirement artifacts in a project.
  */
 async function getProjectStats(projectPath: string): Promise<ProjectStats> {
-  const stats: ProjectStats = { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 };
+  const stats: ProjectStats = { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 };
 
   const dirs: [keyof ProjectStats, string][] = [
     ['sol', 'requirements/solutions'],
@@ -679,6 +686,7 @@ async function getProjectStats(projectPath: string): Promise<ProjectStats> {
     ['ntf', 'requirements/notifications'],
     ['conv', 'requirements/conversations'],
     ['fbk', 'requirements/feedback'],
+    ['ui', 'requirements/ui-specs'],
   ];
 
   // Check BC

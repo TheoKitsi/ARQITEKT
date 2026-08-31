@@ -300,6 +300,33 @@
   .panel {
     width: 100vw;
   }
+
+  .header,
+  .meta,
+  .content,
+  .footer {
+    padding-inline: var(--space-4);
+  }
+
+  .closeBtn,
+  .reEvalBtn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .headerLeft {
+    min-width: 0;
+  }
+
+  .gateLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gapItem {
+    flex-direction: column;
+  }
 }
 
 /* ---- Spinning animation for re-evaluate ---- */
@@ -310,4 +337,12 @@
 @keyframes spin {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .panel,
+  .spinning {
+    animation: none;
+  }
 }

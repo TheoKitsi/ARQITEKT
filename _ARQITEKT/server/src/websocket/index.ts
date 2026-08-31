@@ -1,9 +1,9 @@
 import type { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
-import { join } from 'path';
 import { config } from '../config.js';
 import { verifyToken } from '../services/auth.js';
 import { createLogger } from '../services/logger.js';
+import { resolveRegisteredProjectById } from '../services/projects.js';
 import {
   createTerminalSession,
   reattachTerminalSession,
@@ -86,7 +86,10 @@ export function setupWebSocket(wss: WebSocketServer): void {
     ws.on('message', (raw: Buffer) => {
       try {
         const message = JSON.parse(raw.toString()) as WSMessage;
-        handleMessage(ws, message);
+        void handleMessage(ws, message).catch((error: unknown) => {
+          log.error({ err: error }, 'WebSocket message handling failed');
+          ws.send(JSON.stringify({ type: 'terminal:error', payload: 'Operation failed' }));
+        });
       } catch {
         ws.send(JSON.stringify({ type: 'error', payload: 'Invalid message format' }));
       }
@@ -111,19 +114,26 @@ export function setupWebSocket(wss: WebSocketServer): void {
 /*  Message handler                                                    */
 /* ------------------------------------------------------------------ */
 
-function handleMessage(ws: WebSocket, message: WSMessage): void {
+async function handleMessage(ws: WebSocket, message: WSMessage): Promise<void> {
+  if (message.type.startsWith('terminal:') && !config.terminalEnabled) {
+    ws.send(JSON.stringify({ type: 'terminal:error', payload: 'Terminal is disabled' }));
+    return;
+  }
+
   switch (message.type) {
     case 'terminal:start': {
       const p = (message.payload ?? {}) as TerminalStartPayload;
-      let cwd = config.workspaceRoot;
-      if (p.projectId) {
-        // Reject path traversal attempts in projectId
-        if (p.projectId.includes('..') || p.projectId.includes('/') || p.projectId.includes('\\')) {
-          ws.send(JSON.stringify({ type: 'error', payload: 'Invalid projectId' }));
-          return;
-        }
-        cwd = join(config.workspaceRoot, p.projectId);
+      if (!p.projectId || !/^[\w-]+$/.test(p.projectId)) {
+        ws.send(JSON.stringify({ type: 'terminal:error', payload: 'A valid projectId is required' }));
+        return;
       }
+
+      const cwd = await resolveRegisteredProjectById(p.projectId);
+      if (!cwd) {
+        ws.send(JSON.stringify({ type: 'terminal:error', payload: 'Project is not registered' }));
+        return;
+      }
+
       createTerminalSession(ws, cwd, p.cols ?? 80, p.rows ?? 24);
       break;
     }
@@ -143,6 +153,10 @@ function handleMessage(ws: WebSocket, message: WSMessage): void {
 
     case 'terminal:input': {
       const data = typeof message.payload === 'string' ? message.payload : '';
+      if (Buffer.byteLength(data, 'utf8') > 16 * 1024) {
+        ws.send(JSON.stringify({ type: 'terminal:error', payload: 'Terminal input is too large' }));
+        return;
+      }
       writeTerminalInput(ws, data);
       break;
     }

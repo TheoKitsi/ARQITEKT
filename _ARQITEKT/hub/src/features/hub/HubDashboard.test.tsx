@@ -90,7 +90,7 @@ const mockProjects = [
       lifecycle: 'planning',
       tags: [],
     },
-    stats: { bc: 1, sol: 2, us: 5, cmp: 3, fn: 10, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 },
+    stats: { bc: 1, sol: 2, us: 5, cmp: 3, fn: 10, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 },
     readiness: { authored: 10, approved: 3 },
   },
   {
@@ -103,7 +103,7 @@ const mockProjects = [
       lifecycle: 'planning',
       tags: [],
     },
-    stats: { bc: 1, sol: 1, us: 3, cmp: 2, fn: 6, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 },
+    stats: { bc: 1, sol: 1, us: 3, cmp: 2, fn: 6, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 },
     readiness: { authored: 6, approved: 1 },
   },
 ];

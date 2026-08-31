@@ -9,7 +9,7 @@ import type { TreeNode, ProjectStats } from '../types/project.js';
  */
 export async function getStats(projectId: string): Promise<ProjectStats> {
   const projectPath = await resolveProjectById(projectId);
-  const stats: ProjectStats = { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 };
+  const stats: ProjectStats = { bc: 0, sol: 0, us: 0, cmp: 0, fn: 0, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 };
 
   try {
     await stat(join(projectPath, 'requirements', '00_BUSINESS_CASE.md'));
@@ -26,6 +26,7 @@ export async function getStats(projectId: string): Promise<ProjectStats> {
     ['ntf', 'requirements/notifications'],
     ['conv', 'requirements/conversations'],
     ['fbk', 'requirements/feedback'],
+    ['ui', 'requirements/ui-specs'],
   ];
 
   for (const [key, dirRelPath] of dirs) {

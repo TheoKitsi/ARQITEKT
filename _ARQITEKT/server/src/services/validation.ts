@@ -1,35 +1,33 @@
 import { join } from 'path';
-import { parseFrontmatter } from './frontmatter.js';
 import { resolveProjectById } from './projects.js';
 import { buildTree } from './tree.js';
-import { findArtifactFile, STATUS_ORDER } from './requirementHelpers.js';
+import { STATUS_ORDER } from './requirementHelpers.js';
 import { evaluateAllConfidence } from './confidence.js';
 import { loadGateDefinitions } from './pipeline.js';
-import type { TreeNode, ValidationResult } from '../types/project.js';
+import { buildArtifactIndex, type IndexedArtifactFile } from './artifactIndex.js';
+import { verifyParentChildCoherence, verifySiblingFunctionConsistency } from './semanticValidation.js';
+import type { ConfidenceScore, TreeNode, ValidationResult } from '../types/project.js';
 
 /**
  * Check if a user story markdown file contains acceptance criteria.
  */
-async function usHasAcceptanceCriteria(projectId: string, usId: string): Promise<boolean> {
-  const reqPath = join(await resolveProjectById(projectId), 'requirements');
-  const result = await findArtifactFile(reqPath, usId);
-  if (!result) return false;
+function usHasAcceptanceCriteria(fileIndex: Map<string, IndexedArtifactFile>, usId: string): boolean {
+  const artifact = fileIndex.get(usId);
+  if (!artifact) return false;
   // Look for "acceptance criteria" or "## Acceptance" or "## Akzeptanzkriterien" in body
-  const lc = result.content.toLowerCase();
+  const lc = artifact.content.toLowerCase();
   return lc.includes('acceptance criteria') || lc.includes('akzeptanzkriterien') || lc.includes('## acceptance');
 }
 
 /**
  * Check if a notification markdown file has a channel defined.
  */
-async function ntfHasChannel(projectId: string, ntfId: string): Promise<boolean> {
-  const reqPath = join(await resolveProjectById(projectId), 'requirements');
-  const result = await findArtifactFile(reqPath, ntfId);
-  if (!result) return false;
-  const { data: fm } = parseFrontmatter(result.content);
+function ntfHasChannel(fileIndex: Map<string, IndexedArtifactFile>, ntfId: string): boolean {
+  const artifact = fileIndex.get(ntfId);
+  if (!artifact) return false;
   // Channel can be in frontmatter or body
-  if (fm.channel || fm.channels) return true;
-  const lc = result.content.toLowerCase();
+  if (artifact.frontmatter.channel || artifact.frontmatter.channels) return true;
+  const lc = artifact.content.toLowerCase();
   return lc.includes('channel:') || lc.includes('channels:');
 }
 
@@ -37,19 +35,74 @@ async function ntfHasChannel(projectId: string, ntfId: string): Promise<boolean>
  * Get the body content of an artifact by ID.
  * Returns empty string if not found.
  */
-async function getArtifactBody(projectId: string, artifactId: string): Promise<string> {
-  const reqPath = join(await resolveProjectById(projectId), 'requirements');
-  const result = await findArtifactFile(reqPath, artifactId);
-  if (!result) return '';
-  const { body } = parseFrontmatter(result.content);
-  return body;
+function getArtifactBody(fileIndex: Map<string, IndexedArtifactFile>, artifactId: string): string {
+  return fileIndex.get(artifactId)?.body ?? '';
+}
+
+function collectNodes(nodes: TreeNode[]): TreeNode[] {
+  const collected: TreeNode[] = [];
+  for (const node of nodes) {
+    collected.push(node, ...collectNodes(node.children));
+  }
+  return collected;
+}
+
+function hasExplicitSection(body: string, names: string[]): boolean {
+  const heading = new RegExp(`^(?:#{1,6}\\s*)?(?:${names.join('|')})\\s*:?\\s*(.*)$`, 'i');
+  const lines = body.split(/\r?\n/);
+
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index]?.trim().match(heading);
+    if (!match) continue;
+    if (isMeaningfulSpecification(match[1] ?? '')) return true;
+
+    for (let next = index + 1; next < lines.length; next++) {
+      const line = lines[next]?.trim() ?? '';
+      if (/^(?:#{1,6}\s|---$)/.test(line)) break;
+      if (isMeaningfulSpecification(line)) return true;
+    }
+  }
+  return false;
+}
+
+function isMeaningfulSpecification(value: string): boolean {
+  const cleaned = value
+    .replace(/<!--.*?-->/g, '')
+    .replace(/^[-*]\s*/, '')
+    .trim();
+  return cleaned.length >= 5 && !/[{}]/.test(cleaned);
+}
+
+function hasConcreteGherkin(body: string): boolean {
+  const clauses = [
+    /^\s*(?:[-*]\s*)?(?:given|gegeben|angenommen)\b(.+)$/im,
+    /^\s*(?:[-*]\s*)?(?:when|wenn)\b(.+)$/im,
+    /^\s*(?:[-*]\s*)?(?:then|dann)\b(.+)$/im,
+  ];
+  const vague = /\b(schnell|fast|einfach|simple|gut|good|angemessen|appropriate|irgendwie|somehow|etc|usw)\b/i;
+  const concrete = /(?:\d|["'`][^"'`]+["'`]|\b(?:authenticated|unauthenticated|admin|user|rolle?|role|status|http|email|id|empty|null|true|false|leer|fehler|error)\b)/i;
+
+  return clauses.every((pattern) => {
+    const clause = body.match(pattern)?.[1]?.trim() ?? '';
+    return clause.length >= 8 && !/[{}]/.test(clause) && !vague.test(clause) && concrete.test(clause);
+  });
 }
 
 /**
  * Validate project requirements.
  */
-export async function validateProject(projectId: string): Promise<ValidationResult[]> {
-  const tree = await buildTree(projectId);
+export async function validateProject(
+  projectId: string,
+  prebuilt?: {
+    tree?: TreeNode[];
+    confidenceScores?: ConfidenceScore[];
+    artifactIndex?: Map<string, IndexedArtifactFile>;
+  },
+): Promise<ValidationResult[]> {
+  const tree = prebuilt?.tree ?? await buildTree(projectId);
+  const fileIndex = prebuilt?.artifactIndex
+    ?? await buildArtifactIndex(join(await resolveProjectById(projectId), 'requirements'));
+  const allNodes = collectNodes(tree);
   const results: ValidationResult[] = [];
 
   // V-001: Every SOL must have at least one US
@@ -76,18 +129,19 @@ export async function validateProject(projectId: string): Promise<ValidationResu
       }
 
       // V-002: Every US must have at least one CMP
-      for (const us of sol.children) {
+      for (const us of sol.children.filter((node) => node.type === 'US')) {
+        const components = us.children.filter((node) => node.type === 'CMP');
         results.push({
           rule: 'Every US must have at least one CMP',
           ruleId: 'V-002',
           scope: 'UserStory',
-          passed: us.children.length > 0,
-          details: us.children.length === 0 ? `${us.id} "${us.title}" has no Components` : undefined,
+          passed: components.length > 0,
+          details: components.length === 0 ? `${us.id} "${us.title}" has no Components` : undefined,
           affectedArtifacts: [us.id],
         });
 
         // V-003: Every CMP must have at least one FN
-        for (const cmp of us.children) {
+        for (const cmp of components) {
           results.push({
             rule: 'Every CMP must have at least one FN',
             ruleId: 'V-003',
@@ -125,8 +179,8 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-004: Every US must have acceptance criteria
   if (bcNode) {
     for (const sol of bcNode.children) {
-      for (const us of sol.children) {
-        const hasAcceptanceCriteria = await usHasAcceptanceCriteria(projectId, us.id);
+      for (const us of sol.children.filter((node) => node.type === 'US')) {
+        const hasAcceptanceCriteria = usHasAcceptanceCriteria(fileIndex, us.id);
         results.push({
           rule: 'Every US must have acceptance criteria',
           ruleId: 'V-004',
@@ -142,7 +196,7 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-005: Child status must not exceed parent status
   if (bcNode) {
     for (const sol of bcNode.children) {
-      for (const us of sol.children) {
+      for (const us of sol.children.filter((node) => node.type === 'US')) {
         const solIdx = STATUS_ORDER.indexOf(sol.status);
         const usIdx = STATUS_ORDER.indexOf(us.status);
         if (usIdx > solIdx) {
@@ -155,7 +209,7 @@ export async function validateProject(projectId: string): Promise<ValidationResu
             affectedArtifacts: [us.id, sol.id],
           });
         }
-        for (const cmp of us.children) {
+        for (const cmp of us.children.filter((node) => node.type === 'CMP')) {
           const cmpIdx = STATUS_ORDER.indexOf(cmp.status);
           if (cmpIdx > usIdx) {
             results.push({
@@ -204,7 +258,7 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-008: NTF must have at least one channel
   const ntfNodes = tree.filter((n) => n.type === 'NTF');
   for (const ntf of ntfNodes) {
-    const hasChannel = await ntfHasChannel(projectId, ntf.id);
+    const hasChannel = ntfHasChannel(fileIndex, ntf.id);
     results.push({
       rule: 'NTF must have at least one channel',
       ruleId: 'V-008',
@@ -217,7 +271,7 @@ export async function validateProject(projectId: string): Promise<ValidationResu
 
   // V-009: BC must answer WHO, WHAT, WHY, FOR WHOM
   if (bcNode) {
-    const bcContent = await getArtifactBody(projectId, bcNode.id);
+    const bcContent = getArtifactBody(fileIndex, bcNode.id);
     const lc = bcContent.toLowerCase();
     const hasWho = /\b(wer|who|zielgruppe|target\s*audience|stakeholder|nutzer|user)\b/.test(lc);
     const hasWhat = /\b(was|what|produkt|product|lösung|solution|angebot|offering)\b/.test(lc);
@@ -242,8 +296,8 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-010: US must have Gherkin-compatible acceptance criteria
   if (bcNode) {
     for (const sol of bcNode.children) {
-      for (const us of sol.children) {
-        const usBody = await getArtifactBody(projectId, us.id);
+      for (const us of sol.children.filter((node) => node.type === 'US')) {
+        const usBody = getArtifactBody(fileIndex, us.id);
         const hasGherkin = /\b(given|wenn|gegeben)\b/i.test(usBody) &&
           /\b(when|dann|falls)\b/i.test(usBody) &&
           /\b(then|dann|so)\b/i.test(usBody);
@@ -284,11 +338,13 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   if (bcNode) {
     checkDuplicateTitles(bcNode.children, 'Solution');
     for (const sol of bcNode.children) {
-      checkDuplicateTitles(sol.children, 'UserStory');
-      for (const us of sol.children) {
-        checkDuplicateTitles(us.children, 'Component');
-        for (const cmp of us.children) {
-          checkDuplicateTitles(cmp.children, 'Function');
+      const userStories = sol.children.filter((node) => node.type === 'US');
+      checkDuplicateTitles(userStories, 'UserStory');
+      for (const us of userStories) {
+        const components = us.children.filter((node) => node.type === 'CMP');
+        checkDuplicateTitles(components, 'Component');
+        for (const cmp of components) {
+          checkDuplicateTitles(cmp.children.filter((node) => node.type === 'FN'), 'Function');
         }
       }
     }
@@ -297,10 +353,10 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-012: FN must define input, output, and error case
   if (bcNode) {
     for (const sol of bcNode.children) {
-      for (const us of sol.children) {
-        for (const cmp of us.children) {
-          for (const fn of cmp.children) {
-            const fnBody = await getArtifactBody(projectId, fn.id);
+      for (const us of sol.children.filter((node) => node.type === 'US')) {
+        for (const cmp of us.children.filter((node) => node.type === 'CMP')) {
+          for (const fn of cmp.children.filter((node) => node.type === 'FN')) {
+            const fnBody = getArtifactBody(fileIndex, fn.id);
             const lc = fnBody.toLowerCase();
             const hasInput = /\b(input|eingabe|parameter|request|payload)\b/.test(lc);
             const hasOutput = /\b(output|ausgabe|response|return|result|ergebnis)\b/.test(lc);
@@ -327,7 +383,7 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-013: INF must reference DSGVO or OWASP
   const infNodes = tree.filter((n) => n.type === 'INF');
   for (const inf of infNodes) {
-    const infBody = await getArtifactBody(projectId, inf.id);
+    const infBody = getArtifactBody(fileIndex, inf.id);
     const lc = infBody.toLowerCase();
     const hasDsgvo = /\b(dsgvo|gdpr|datenschutz|data\s*protection|privacy)\b/.test(lc);
     const hasOwasp = /\b(owasp|security|sicherheit|penetration|vulnerability)\b/.test(lc);
@@ -345,7 +401,7 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   if (bcNode) {
     const adrIds = tree.filter((n) => n.type === 'ADR').map((n) => n.id);
     for (const sol of bcNode.children) {
-      const solBody = await getArtifactBody(projectId, sol.id);
+      const solBody = getArtifactBody(fileIndex, sol.id);
       const hasAdrRef = adrIds.some((id) => solBody.includes(id)) || /\bADR-\d+\b/.test(solBody);
       results.push({
         rule: 'SOL must link at least one ADR',
@@ -369,9 +425,9 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   collectAllIds(tree);
 
   async function checkInlineRefs(node: TreeNode) {
-    const body = await getArtifactBody(projectId, node.id);
+    const body = getArtifactBody(fileIndex, node.id);
     // Match artifact ID patterns like BC-1, SOL-1, US-1.1, CMP-1.1.1, FN-1.1.1.1, ADR-1, INF-1
-    const idPattern = /\b(BC|SOL|US|CMP|FN|CONV|INF|ADR|NTF|FBK)-[\d.]+\b/g;
+    const idPattern = /\b(BC|SOL|US|CMP|FN|CONV|INF|ADR|NTF|FBK|UI)-[\d.]+\b/g;
     let match;
     while ((match = idPattern.exec(body)) !== null) {
       const refId = match[0];
@@ -398,9 +454,9 @@ export async function validateProject(projectId: string): Promise<ValidationResu
 
   // V-016: Full status consistency (BC through FN) — extends V-005 to full depth
   if (bcNode) {
-    function checkFullStatusConsistency(parent: TreeNode, children: TreeNode[]) {
+    function checkFullStatusConsistency(parent: TreeNode) {
       const parentIdx = STATUS_ORDER.indexOf(parent.status);
-      for (const child of children) {
+      for (const child of parent.children) {
         const childIdx = STATUS_ORDER.indexOf(child.status);
         if (childIdx > parentIdx) {
           results.push({
@@ -412,22 +468,19 @@ export async function validateProject(projectId: string): Promise<ValidationResu
             affectedArtifacts: [child.id, parent.id],
           });
         }
-        // Check grandchildren against this parent too (transitive)
-        checkFullStatusConsistency(parent, child.children);
-        // Also check direct parent-child
-        checkFullStatusConsistency(child, child.children);
+        checkFullStatusConsistency(child);
       }
     }
-    checkFullStatusConsistency(bcNode, bcNode.children);
+    checkFullStatusConsistency(bcNode);
   }
 
   // V-020: FN must have >= 3 edge cases / boundary conditions
   if (bcNode) {
     for (const sol of bcNode.children) {
-      for (const us of sol.children) {
-        for (const cmp of us.children) {
-          for (const fn of cmp.children) {
-            const fnBody = await getArtifactBody(projectId, fn.id);
+      for (const us of sol.children.filter((node) => node.type === 'US')) {
+        for (const cmp of us.children.filter((node) => node.type === 'CMP')) {
+          for (const fn of cmp.children.filter((node) => node.type === 'FN')) {
+            const fnBody = getArtifactBody(fileIndex, fn.id);
             const lc = fnBody.toLowerCase();
             // Count edge-case-related terms
             const edgeCasePatterns = [
@@ -459,9 +512,15 @@ export async function validateProject(projectId: string): Promise<ValidationResu
   // V-017: Confidence score meets gate threshold for each artifact type
   try {
     const gates = await loadGateDefinitions();
-    const scores = await evaluateAllConfidence(projectId);
+    const scores = prebuilt?.confidenceScores ?? await evaluateAllConfidence(projectId, tree, fileIndex);
     // Map artifact prefix to gate "to" field
-    const typeToGate: Record<string, string> = { 'BC': 'G0', 'SOL': 'G1', 'US': 'G2', 'CMP': 'G3', 'FN': 'G4' };
+    const typeToGate: Record<string, string> = {
+      BC: 'G0_IDEA_TO_BC',
+      SOL: 'G1_BC_TO_SOL',
+      US: 'G2_SOL_TO_US',
+      CMP: 'G3_US_TO_CMP',
+      FN: 'G4_CMP_TO_FN',
+    };
     for (const score of scores) {
       const prefix = score.artifactId.split('-')[0]?.toUpperCase() ?? '';
       const gateId = typeToGate[prefix];
@@ -496,6 +555,127 @@ export async function validateProject(projectId: string): Promise<ValidationResu
     details: 'No open critical probing questions detected',
     affectedArtifacts: [],
   });
+
+  // V-019: Cached semantic verification of parent-child scope coherence.
+  const coherenceChecks = await verifyParentChildCoherence(projectId, tree, fileIndex);
+  const coherenceFailures = coherenceChecks.filter((check) => !check.verified || !check.passed);
+  results.push({
+    rule: 'Cross-reference coherence (parent-child descriptions)',
+    ruleId: 'V-019',
+    scope: 'all',
+    passed: coherenceFailures.length === 0,
+    details: coherenceFailures.length > 0
+      ? coherenceFailures.slice(0, 3).map((check) => `${check.subjectId}: ${check.reason}`).join('; ')
+      : undefined,
+    affectedArtifacts: coherenceFailures.map((check) => check.subjectId.split('->')[1] ?? check.subjectId),
+  });
+
+  // V-021: Gherkin criteria must contain concrete, non-placeholder values.
+  for (const us of allNodes.filter((node) => node.type === 'US')) {
+    const passed = hasConcreteGherkin(getArtifactBody(fileIndex, us.id));
+    results.push({
+      rule: 'US acceptance criteria must follow Given/When/Then with concrete values',
+      ruleId: 'V-021',
+      scope: 'UserStory',
+      passed,
+      details: passed ? undefined : `${us.id} lacks concrete Given/When/Then values`,
+      affectedArtifacts: [us.id],
+    });
+  }
+
+  // V-022: Function contracts need explicit, populated pre/post-condition sections.
+  for (const fn of allNodes.filter((node) => node.type === 'FN')) {
+    const body = getArtifactBody(fileIndex, fn.id);
+    const hasPreconditions = hasExplicitSection(body, ['preconditions?', 'vorbedingungen?', 'voraussetzungen?']);
+    const hasPostconditions = hasExplicitSection(body, ['postconditions?', 'nachbedingungen?', 'ergebnisgarantien?']);
+    const passed = hasPreconditions && hasPostconditions;
+    results.push({
+      rule: 'FN pre/post-conditions must be explicitly stated',
+      ruleId: 'V-022',
+      scope: 'Function',
+      passed,
+      details: passed
+        ? undefined
+        : `${fn.id} is missing populated ${!hasPreconditions && !hasPostconditions ? 'preconditions and postconditions' : !hasPreconditions ? 'preconditions' : 'postconditions'}`,
+      affectedArtifacts: [fn.id],
+    });
+  }
+
+  // V-023: Cached semantic contradiction analysis for sibling functions.
+  const siblingChecks = await verifySiblingFunctionConsistency(projectId, tree, fileIndex);
+  const siblingFailures = siblingChecks.filter((check) => !check.verified || !check.passed);
+  results.push({
+    rule: 'No logical contradictions between sibling FN specifications',
+    ruleId: 'V-023',
+    scope: 'Function',
+    passed: siblingFailures.length === 0,
+    details: siblingFailures.length > 0
+      ? siblingFailures.slice(0, 3).map((check) => `${check.subjectId}: ${check.reason}`).join('; ')
+      : undefined,
+    affectedArtifacts: siblingFailures.map((check) => check.subjectId),
+  });
+
+  // V-024: Only user-facing stories require a linked UISpec.
+  const uiSpecs = [...fileIndex.entries()].filter(([id]) => id.startsWith('UI-'));
+  for (const us of allNodes.filter((node) => node.type === 'US')) {
+    const artifact = fileIndex.get(us.id);
+    const body = artifact?.body ?? '';
+    const userFacingFlag = artifact?.frontmatter.user_facing;
+    const isUserFacing = userFacingFlag === true
+      || String(userFacingFlag).toLowerCase() === 'true'
+      || /\b(screen|page|button|form|dialog|navigation|interface|ui|ansicht|seite|formular|oberfläche|klickt|tippt)\b/i.test(`${us.title}\n${body}`);
+    const hasUiSpec = /\bUI-\d+(?:\.\d+){1,2}\b/.test(body)
+      || uiSpecs.some(([, ui]) => String(ui.frontmatter.parent ?? '') === us.id);
+    const passed = !isUserFacing || hasUiSpec;
+    results.push({
+      rule: 'User-facing US must have at least one UISpec artifact',
+      ruleId: 'V-024',
+      scope: 'UserStory',
+      passed,
+      details: passed ? undefined : `${us.id} is user-facing but has no linked UISpec`,
+      affectedArtifacts: [us.id],
+    });
+  }
+
+  // V-025: Economic viability fields use the metamodel's allowed ranges.
+  if (bcNode) {
+    const frontmatter = fileIndex.get(bcNode.id)?.frontmatter ?? {};
+    const estimatedEffort = String(frontmatter.estimated_effort ?? '').toUpperCase();
+    const businessValue = Number(frontmatter.business_value);
+    const effortValid = ['XS', 'S', 'M', 'L', 'XL'].includes(estimatedEffort);
+    const valueValid = Number.isInteger(businessValue) && businessValue >= 1 && businessValue <= 5;
+    const passed = effortValid && valueValid;
+    results.push({
+      rule: 'BC should have estimated_effort and business_value in frontmatter',
+      ruleId: 'V-025',
+      scope: 'BusinessCase',
+      passed,
+      details: passed
+        ? undefined
+        : `${bcNode.id} has invalid or missing ${!effortValid && !valueValid ? 'estimated_effort and business_value' : !effortValid ? 'estimated_effort' : 'business_value'}`,
+      affectedArtifacts: [bcNode.id],
+    });
+  }
+
+  // Rules that report individual failures still need an explicit aggregate pass.
+  const aggregateRules: Array<{ ruleId: string; rule: string; scope: string }> = [
+    { ruleId: 'V-005', rule: 'Child status must not exceed parent status', scope: 'all' },
+    { ruleId: 'V-006', rule: 'Mandatory frontmatter fields must be populated', scope: 'all' },
+    { ruleId: 'V-007', rule: 'No orphaned parent references', scope: 'all' },
+    { ruleId: 'V-008', rule: 'NTF must have at least one channel', scope: 'Notification' },
+    { ruleId: 'V-011', rule: 'No duplicate titles within same hierarchy level', scope: 'all' },
+    { ruleId: 'V-015', rule: 'No references to non-existent artifact IDs', scope: 'all' },
+    { ruleId: 'V-016', rule: 'Full status consistency (BC through FN)', scope: 'all' },
+  ];
+  for (const aggregate of aggregateRules) {
+    if (!results.some((result) => result.ruleId === aggregate.ruleId)) {
+      results.push({
+        ...aggregate,
+        passed: true,
+        affectedArtifacts: [],
+      });
+    }
+  }
 
   return results;
 }

@@ -17,6 +17,10 @@
   flex-wrap: wrap;
 }
 
+.toolbar > :first-child {
+  flex: 1 1 720px;
+}
+
 /* ---- Stats bar ---- */
 .statsBar {
   display: flex;
@@ -114,4 +118,18 @@
   font-size: var(--font-size-base);
   color: var(--color-text-primary);
   line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .tab {
+    gap: var(--space-3);
+  }
+
+  .toolbar > :last-child {
+    margin-left: auto;
+  }
+
+  .flowArea {
+    min-height: 240px;
+  }
 }

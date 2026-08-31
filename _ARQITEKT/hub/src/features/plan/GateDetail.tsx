@@ -52,6 +52,7 @@ const SEVERITY_CLASS: Record<RiskLevel, string> = {
 export function GateDetail({ gate, projectId, onClose }: GateDetailProps) {
   const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const { showToast } = useToast();
   const [overrideGate, { isLoading: isOverriding }] = useOverrideGateMutation();
   const [evaluateConfidence, { isLoading: isReEvaluating }] = useEvaluateArtifactConfidenceMutation();
@@ -60,28 +61,44 @@ export function GateDetail({ gate, projectId, onClose }: GateDetailProps) {
 
   const isOpen = gate !== null;
 
-  /* ---- Close on Escape ---- */
+  /* ---- Dialog focus management ---- */
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+      )];
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
 
-  /* ---- Focus trap ---- */
-  useEffect(() => {
-    if (isOpen && panelRef.current) {
-      const first = panelRef.current.querySelector<HTMLElement>(
-        'button, [tabindex]:not([tabindex="-1"])',
-      );
-      first?.focus();
-    }
-  }, [isOpen]);
+    const first = panelRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+    first?.focus();
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = previousOverflow;
+      previousFocusRef.current?.focus();
+    };
+  }, [isOpen, onClose]);
 
   /* ---- Reset on gate change ---- */
   useEffect(() => {
@@ -134,15 +151,21 @@ export function GateDetail({ gate, projectId, onClose }: GateDetailProps) {
   const unresolvedGaps = gate.gaps.filter((g) => !g.resolved);
 
   return (
-    <div className={styles.backdrop} onClick={handleBackdropClick} aria-hidden={!isOpen}>
-      <aside ref={panelRef} className={styles.panel} role="dialog" aria-modal="true">
+    <div className={styles.backdrop} onClick={handleBackdropClick}>
+      <aside
+        ref={panelRef}
+        className={styles.panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gate-detail-title"
+      >
         {/* Header */}
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <Badge variant={STATUS_VARIANT[gate.status] ?? 'default'}>
               {gate.status.toUpperCase()}
             </Badge>
-            <h2 className={styles.gateLabel}>{gate.name || gate.gateId}</h2>
+            <h2 id="gate-detail-title" className={styles.gateLabel}>{gate.name || gate.gateId}</h2>
           </div>
           <button className={styles.closeBtn} onClick={onClose} type="button" aria-label={t('close')}>
             <X size={18} />

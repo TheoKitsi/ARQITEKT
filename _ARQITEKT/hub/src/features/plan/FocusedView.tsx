@@ -23,7 +23,7 @@ export interface FocusedViewProps {
 
 const TYPE_VARIANT: Record<string, 'default' | 'info' | 'warning' | 'success' | 'gold' | 'error'> = {
   BC: 'gold', SOL: 'info', US: 'success', CMP: 'warning',
-  FN: 'default', CONV: 'default', INF: 'default', ADR: 'default',
+  FN: 'default', UI: 'info', CONV: 'default', INF: 'default', ADR: 'default',
   NTF: 'default', FBK: 'error',
 };
 

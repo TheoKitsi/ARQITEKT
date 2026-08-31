@@ -5,13 +5,13 @@ test.describe('Cross-Project Navigation', () => {
   test('navigates between different projects', async ({ page }) => {
     await gotoDashboard(page);
 
-    // Navigate to Social
-    await page.getByRole('link', { name: 'Social' }).click();
+    // Navigate to the project currently registered under 001_SOCIAL.
+    await page.getByRole('link', { name: 'PRAGMA' }).click();
     await page.waitForURL(/\/projects\/001_SOCIAL/);
-    await expect(page.getByRole('heading', { name: 'Social' })).toBeVisible({ timeout: 45000 });
+    await expect(page.getByRole('heading', { name: 'PRAGMA' })).toBeVisible({ timeout: 45000 });
 
     // Go back to dashboard
-    await page.getByRole('link', { name: /Projekte|Projects/i }).click();
+    await page.getByLabel('breadcrumb').getByRole('link', { name: /Projekte|Projects/i }).click();
     await page.waitForURL('/');
 
     // Navigate to WealthPilot
@@ -22,7 +22,7 @@ test.describe('Cross-Project Navigation', () => {
 
   test('direct URL navigation works for each project', async ({ page }) => {
     for (const [id, name] of [
-      ['001_SOCIAL', 'Social'],
+      ['001_SOCIAL', 'PRAGMA'],
       ['002_RELAY', 'Relay'],
       ['003_TRUSTGATE', 'TrustGate'],
     ] as const) {
@@ -42,22 +42,15 @@ test.describe('Cross-Project Navigation', () => {
 
 test.describe('i18n Language Toggle', () => {
   test('toggles between German and English', async ({ page }) => {
-    // Only need the shell (header + language button), not project data
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: 'ARQITEKT Hub' })).toBeVisible({ timeout: 30000 });
-
-    const langBtn = page.getByRole('button', { name: /sprache|language/i });
-    await expect(langBtn).toBeVisible({ timeout: 15000 });
+    await gotoDashboard(page);
+    await page.getByRole('button', { name: /Benutzermenue|User menu/i }).click();
+    const langBtn = page.getByRole('menuitem', { name: /English|Deutsch/i });
     await langBtn.click();
-    await page.waitForTimeout(500);
-
-    // After toggle, the subtitle should be visible in either language
-    await expect(page.getByText(/Von der Idee bis zum App Store|From Idea to App Store/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects', level: 2 })).toBeVisible();
 
     // Toggle back
-    await langBtn.click();
-    await page.waitForTimeout(500);
-    await expect(page.getByText(/Von der Idee bis zum App Store|From Idea to App Store/)).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Deutsch' }).click();
+    await expect(page.getByRole('heading', { name: 'Projekte', level: 2 })).toBeVisible();
   });
 });
 
@@ -76,7 +69,7 @@ test.describe('API Integration', () => {
     const response = await request.get(`${apiBase}/api/projects/001_SOCIAL`);
     expect(response.ok()).toBeTruthy();
     const data = await response.json();
-    expect(data.config.name).toBe('Social');
+    expect(data.config.name).toBe('PRAGMA');
     expect(data.config.lifecycle).toBe('built');
   });
 

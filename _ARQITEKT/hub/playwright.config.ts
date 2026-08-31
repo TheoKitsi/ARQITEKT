@@ -23,7 +23,13 @@ export default defineConfig({
       command: 'npm run dev --prefix ../server',
       port: parseInt(API_PORT),
       reuseExistingServer: !process.env.CI,
-      env: { ...process.env, PORT: API_PORT },
+      env: {
+        ...process.env,
+        PORT: API_PORT,
+        ARQITEKT_LLM_KEY: '',
+        GITHUB_TOKEN: '',
+        SEMANTIC_VALIDATION_MODEL: '',
+      },
     },
     {
       command: `npx vite --port ${VITE_PORT}`,

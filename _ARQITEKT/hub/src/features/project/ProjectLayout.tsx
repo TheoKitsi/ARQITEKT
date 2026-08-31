@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, NavLink, Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -8,6 +8,8 @@ import {
   Activity,
   ArrowLeft,
   ArrowRightCircle,
+  PanelLeft,
+  X,
 } from 'lucide-react';
 import { useGetProjectQuery } from '@/store/api/projectsApi';
 import { useMigrateProjectMutation } from '@/store/api/projectsApi';
@@ -72,11 +74,32 @@ export function ProjectLayout() {
 
   /* ---- Tree → Dialog bridge (passed to Outlet context) ---- */
   const [openNode, setOpenNode] = useState<TreeNode | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarCloseRef = useRef<HTMLButtonElement>(null);
   const outletContext = useMemo(() => ({ openNode, setOpenNode }), [openNode]);
 
   const handleTreeOpen = useCallback((node: TreeNode) => {
     setOpenNode(node);
+    setSidebarOpen(false);
   }, []);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    sidebarCloseRef.current?.focus();
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('keydown', handleEscape);
+      sidebarToggleRef.current?.focus();
+    };
+  }, [sidebarOpen]);
 
   /* ---- Sidebar resize ---- */
   const [sidebarWidth, setSidebarWidth] = useState(360);
@@ -157,12 +180,39 @@ export function ProjectLayout() {
 
   return (
     <div className={styles.layout}>
+      {sidebarOpen && (
+        <button
+          type="button"
+          className={styles.sidebarBackdrop}
+          onClick={() => setSidebarOpen(false)}
+          aria-label={t('close')}
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className={styles.sidebar} style={{ width: sidebarWidth, minWidth: sidebarWidth }}>
-        <Link to="/" className={styles.backLink}>
-          <ArrowLeft size={14} />
-          {t('backToProjects')}
-        </Link>
+      <aside
+        id="requirements-sidebar"
+        className={`${styles.sidebar} ${sidebarOpen ? styles.sidebarOpen : ''}`}
+        style={{ width: sidebarWidth, minWidth: sidebarWidth }}
+        role={sidebarOpen ? 'dialog' : undefined}
+        aria-modal={sidebarOpen || undefined}
+        aria-label={t('requirements')}
+      >
+        <div className={styles.sidebarTop}>
+          <Link to="/" className={styles.backLink}>
+            <ArrowLeft size={14} />
+            {t('backToProjects')}
+          </Link>
+          <button
+            type="button"
+            className={styles.sidebarClose}
+            ref={sidebarCloseRef}
+            onClick={() => setSidebarOpen(false)}
+            aria-label={t('close')}
+          >
+            <X size={18} />
+          </button>
+        </div>
 
         <h2 className={styles.projectName}>{project.config.name}</h2>
 
@@ -232,18 +282,31 @@ export function ProjectLayout() {
 
       {/* Main area */}
       <div className={styles.main}>
-        {/* Breadcrumb */}
-        <Breadcrumb
-          items={[
-            { label: t('projects', 'Projects'), to: '/' },
-            { label: project.config.name, to: `/projects/${projectId}` },
-            ...((() => {
-              const seg = location.pathname.split('/').pop();
-              const tab = tabs.find((tb) => tb.to === seg);
-              return tab ? [{ label: t(tab.labelKey) }] : [];
-            })()),
-          ]}
-        />
+        <div className={styles.mainHeader}>
+          <button
+            type="button"
+            className={styles.sidebarToggle}
+            ref={sidebarToggleRef}
+            onClick={() => setSidebarOpen(true)}
+            aria-controls="requirements-sidebar"
+            aria-expanded={sidebarOpen}
+            aria-label={t('requirements')}
+          >
+            <PanelLeft size={17} />
+            <span>{t('requirements')}</span>
+          </button>
+          <Breadcrumb
+            items={[
+              { label: t('projects', 'Projects'), to: '/' },
+              { label: project.config.name, to: `/projects/${projectId}` },
+              ...((() => {
+                const seg = location.pathname.split('/').pop();
+                const tab = tabs.find((tb) => tb.to === seg);
+                return tab ? [{ label: t(tab.labelKey) }] : [];
+              })()),
+            ]}
+          />
+        </div>
 
         {/* Tab bar */}
         <nav className={styles.tabBar} aria-label={t('projectTabs')}>

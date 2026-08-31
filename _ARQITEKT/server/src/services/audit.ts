@@ -27,6 +27,7 @@ export type AuditAction =
   | 'file.deleted'
   | 'file.renamed'
   | 'project.pushed'
+  | 'project.built'
   | 'project.deployed';
 
 export interface AuditEntry {

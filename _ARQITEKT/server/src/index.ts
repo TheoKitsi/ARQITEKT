@@ -97,7 +97,7 @@ app.get('/api/health', (_req, res) => {
 app.use(errorHandler);
 
 // WebSocket
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 setupWebSocket(wss);
 
 // Register notification broadcast so services can push to all WS clients
@@ -109,9 +109,12 @@ registerBroadcast((type, payload) => {
 });
 
 // Start server
-server.listen(config.port, () => {
-  logger.info({ port: config.port }, `ARQITEKT Server running on http://localhost:${config.port}`);
-  logger.info({ port: config.port }, `WebSocket available on ws://localhost:${config.port}/ws`);
+server.listen(config.port, config.host, () => {
+  logger.info({ host: config.host, port: config.port }, `ARQITEKT Server running on http://${config.host}:${config.port}`);
+  logger.info(
+    { host: config.host, port: config.port, terminalEnabled: config.terminalEnabled },
+    `WebSocket available on ws://${config.host}:${config.port}/ws`,
+  );
   initErrorReporting().catch(() => {});
 });
 

@@ -64,6 +64,12 @@
   50% { opacity: 0.5; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .statusDot[data-status='running'] {
+    animation: none;
+  }
+}
+
 .statusText {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);

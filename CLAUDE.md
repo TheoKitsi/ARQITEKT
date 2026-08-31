@@ -61,6 +61,7 @@ cd _ARQITEKT/hub && npx playwright test
 BC (Business Case) — one per project
   └── SOL (Solution) — feature area
        └── US (User Story) — user perspective
+            ├── UI (UI Specification) — user-facing screens and states [optional]
             └── CMP (Component) — technical module
                  └── FN (Function) — atomic behavior
                       └── CONV (Conversation) — chatbot dialog [optional]
@@ -121,7 +122,7 @@ Status workflow: `idea` → `draft` → `review` → `approved` → `implemented
 
 ## Metaketten Pipeline (Gate Engine)
 
-The Metaketten-Framework ensures quality at every stage from idea to code via 6 gates:
+The Metaketten-Framework ensures quality at every stage from idea to deployment via 7 gates:
 
 ```
 G0: IDEA → BC     (Business Case exists with WHO/WHAT/WHY/FOR WHOM)
@@ -130,6 +131,7 @@ G2: SOL → US      (User Stories with actors, acceptance criteria)
 G3: US → CMP      (Components mapped to stories)
 G4: CMP → FN      (Functions specified with pre/post-conditions)
 G5: FN → CODE     (All functions approved, ready for implementation)
+G6: CODE → DEPLOY (Release evidence, clean baseline and traceability)
 ```
 
 Each gate has:

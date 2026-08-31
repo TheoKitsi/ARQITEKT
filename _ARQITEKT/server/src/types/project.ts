@@ -9,9 +9,10 @@ export type EntityType =
   | 'Infrastructure'
   | 'ArchitectureDecision'
   | 'Notification'
-  | 'Feedback';
+  | 'Feedback'
+  | 'UISpec';
 
-export type EntityPrefix = 'BC' | 'SOL' | 'US' | 'CMP' | 'FN' | 'CONV' | 'INF' | 'ADR' | 'NTF' | 'FBK';
+export type EntityPrefix = 'BC' | 'SOL' | 'US' | 'CMP' | 'FN' | 'CONV' | 'INF' | 'ADR' | 'NTF' | 'FBK' | 'UI';
 
 export type RequirementStatus = 'idea' | 'draft' | 'review' | 'approved' | 'implemented';
 
@@ -52,6 +53,7 @@ export interface ProjectStats {
   ntf: number;
   conv: number;
   fbk: number;
+  ui: number;
 }
 
 export interface ProjectReadiness {
@@ -146,7 +148,18 @@ export interface ProjectsRegistry {
 /*  Pipeline & Gate Engine Types                                       */
 /* ------------------------------------------------------------------ */
 
-export type GateId = 'G0_IDEA_TO_BC' | 'G1_BC_TO_SOL' | 'G2_SOL_TO_US' | 'G3_US_TO_CMP' | 'G4_CMP_TO_FN' | 'G5_FN_TO_CODE';
+export const GATE_IDS = [
+  'G0_IDEA_TO_BC',
+  'G1_BC_TO_SOL',
+  'G2_SOL_TO_US',
+  'G3_US_TO_CMP',
+  'G4_CMP_TO_FN',
+  'G5_FN_TO_CODE',
+  'G6_CODE_TO_DEPLOY',
+] as const;
+
+export type GateId = typeof GATE_IDS[number];
+export type PipelineStage = EntityPrefix | 'IDEA' | 'CODE' | 'DEPLOY';
 
 export type GateStatus = 'passed' | 'failed' | 'pending' | 'overridden' | 'locked';
 
@@ -174,8 +187,8 @@ export interface Gap {
 export interface GateResult {
   gateId: GateId;
   name: string;
-  from: EntityPrefix;
-  to: EntityPrefix | 'CODE';
+  from: PipelineStage;
+  to: PipelineStage;
   status: GateStatus;
   confidence: number;
   checks: GateCheck[];
@@ -213,8 +226,8 @@ export interface ConfidenceDetails {
 export interface GateDefinition {
   id: GateId;
   name: string;
-  from: EntityPrefix;
-  to: EntityPrefix | 'CODE';
+  from: PipelineStage;
+  to: PipelineStage;
   mandatoryChecks: string[];
   agents: AgentType[];
   autoPassThreshold: number;

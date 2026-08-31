@@ -6,25 +6,19 @@ test.describe('Plan Tab', () => {
     await gotoProject(page, '001_SOCIAL', 'plan');
   });
 
-  test('shows stats bar with artifact counts', async ({ page }) => {
-    // StatsBar section should be visible with artifact labels
-    const statsBar = page.locator('section').filter({ hasText: /Idee|Gates/ });
-    await expect(statsBar.first()).toBeVisible();
+  test('keeps primary planning controls visible', async ({ page }) => {
+    await expect(page.getByRole('button', { name: 'Evaluieren' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Validierung' })).toBeVisible();
   });
 
-  test('shows solution cards as articles', async ({ page }) => {
-    // SolutionCard renders <article> elements with SOL ID badges
-    const firstCard = page.locator('article').first();
-    await expect(firstCard).toBeVisible({ timeout: 15000 });
-    // Each card has an SOL ID badge (e.g. SOL-1)
-    const idBadge = firstCard.getByText(/^SOL-\d+$/);
-    await expect(idBadge).toBeVisible();
+  test('shows one guided planning state', async ({ page }) => {
+    await expect(page.getByRole('heading', { level: 3 })).toBeVisible();
+    await expect(page.getByText(/%/).last()).toBeVisible();
   });
 
-  test('solution cards have progress dots', async ({ page }) => {
-    // Each SolutionCard has a dots div with aria-label "Fortschritt"
-    const dots = page.locator('[aria-label="Fortschritt"]').first();
-    await expect(dots).toBeVisible({ timeout: 15000 });
+  test('opens validation from the primary toolbar', async ({ page }) => {
+    await page.getByRole('button', { name: 'Validierung' }).click();
+    await expect(page.getByRole('dialog', { name: 'Validierung' })).toBeVisible();
   });
 
   test('requirements tree is visible in sidebar', async ({ page }) => {
@@ -34,11 +28,23 @@ test.describe('Plan Tab', () => {
     await expect(page.getByRole('treeitem', { name: /BC.*Business Case/ })).toBeVisible();
   });
 
-  test('multiple solution cards are present', async ({ page }) => {
-    // Social project has multiple SOL items
-    const cards = page.locator('article');
-    await expect(cards.first()).toBeVisible({ timeout: 15000 });
-    const count = await cards.count();
-    expect(count).toBeGreaterThanOrEqual(3);
+  test('opens a requirement directly from the tree', async ({ page }) => {
+    await page.getByRole('button', { name: /Bearbeiten Business Case|Edit Business Case/ }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+
+  test('keeps pipeline actions and requirements accessible on mobile', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await expect(page.getByRole('button', { name: 'Evaluieren' })).toBeVisible();
+    const tree = page.getByRole('tree', { name: 'Anforderungen' });
+    await expect(tree).toBeHidden();
+
+    await page.getByRole('button', { name: 'Anforderungen' }).click();
+    await expect(tree).toBeVisible();
+
+    const sidebar = page.locator('#requirements-sidebar');
+    await sidebar.getByRole('button', { name: 'Schließen' }).click();
+    await expect(tree).toBeHidden();
   });
 });

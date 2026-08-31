@@ -4,8 +4,27 @@ import {
   lifecycleSchema,
   createFeedbackSchema,
   updateRegistryEntrySchema,
+  githubPushSchema,
   validate,
 } from './validation.js';
+
+describe('githubPushSchema', () => {
+  it('accepts normal branch names and commit messages', () => {
+    expect(githubPushSchema.safeParse({
+      branch: 'feature/token-efficiency',
+      commitMessage: 'Improve project context',
+    }).success).toBe(true);
+  });
+
+  it('rejects shell metacharacters in branch names', () => {
+    expect(githubPushSchema.safeParse({ branch: 'main & whoami' }).success).toBe(false);
+    expect(githubPushSchema.safeParse({ branch: 'main|whoami' }).success).toBe(false);
+  });
+
+  it('rejects control characters in commit messages', () => {
+    expect(githubPushSchema.safeParse({ commitMessage: 'Release\nmalicious trailer' }).success).toBe(false);
+  });
+});
 
 /* ------------------------------------------------------------------ */
 /*  Helper: mock Express req / res / next                              */

@@ -142,6 +142,7 @@ class _GateCard extends StatelessWidget {
     'G3_US_TO_CMP': 'User Stories \u2192 Components',
     'G4_CMP_TO_FN': 'Components \u2192 Functions',
     'G5_FN_TO_CODE': 'Functions \u2192 Code',
+    'G6_CODE_TO_DEPLOY': 'Code \u2192 Deployment',
   };
 
   @override

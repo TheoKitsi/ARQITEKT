@@ -103,19 +103,18 @@ export const createFeedbackSchema = z.object({
 /* ------------------------------------------------------------------ */
 
 export const scaffoldSchema = z.object({
-  template: z.string().max(50).optional(),
-  options: z.record(z.unknown()).optional(),
-});
+  force: z.boolean().optional(),
+}).strict();
 
 export const codegenSchema = z.object({
   model: z.string().max(100).optional(),
-  scope: z.string().max(100).optional(),
-  options: z.record(z.unknown()).optional(),
-});
+}).strict();
 
 export const githubPushSchema = z.object({
-  branch: z.string().max(100).optional(),
-  commitMessage: z.string().max(500).optional(),
+  branch: z.string().min(1).max(100).regex(/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/).optional(),
+  commitMessage: z.string().min(1).max(500).refine((value) => !/[\u0000-\u001F\u007F]/.test(value), {
+    message: 'Commit message must not contain control characters',
+  }).optional(),
 });
 
 /* ------------------------------------------------------------------ */

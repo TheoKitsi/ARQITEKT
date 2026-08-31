@@ -26,7 +26,7 @@ export interface ProjectConfig {
 
 export interface ProjectStats {
   bc: number; sol: number; us: number; cmp: number; fn: number;
-  inf: number; adr: number; ntf: number; conv: number; fbk: number;
+  inf: number; adr: number; ntf: number; conv: number; fbk: number; ui: number;
 }
 
 export interface ProjectReadiness {

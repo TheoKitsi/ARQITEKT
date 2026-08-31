@@ -34,6 +34,14 @@ interface LLMYamlConfig {
   };
 }
 
+export interface LLMRequestOptions {
+  maxTokens?: number;
+  temperature?: number;
+  projectId?: string;
+  task?: string;
+  jsonMode?: boolean;
+}
+
 let cachedConfig: LLMProvider[] | null = null;
 
 /**
@@ -121,6 +129,7 @@ async function callProvider(
   provider: LLMProvider,
   messages: ChatMessage[],
   modelOverride?: string,
+  options?: LLMRequestOptions,
 ): Promise<{ content: string; model: string }> {
   const useModel = modelOverride || provider.model;
 
@@ -139,8 +148,9 @@ async function callProvider(
     body: JSON.stringify({
       model: useModel,
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
-      max_tokens: provider.maxTokens,
-      temperature: provider.temperature,
+      max_tokens: options?.maxTokens ?? provider.maxTokens,
+      temperature: options?.temperature ?? provider.temperature,
+      ...(options?.jsonMode && { response_format: { type: 'json_object' } }),
     }),
     signal: AbortSignal.timeout(config.llmTimeout),
   });
@@ -169,6 +179,8 @@ async function callProvider(
     totalTokens: data.usage?.total_tokens ?? (estimateTokens(promptText) + estimateTokens(content)),
     latencyMs,
     streaming: false,
+    projectId: options?.projectId,
+    task: options?.task,
   });
 
   return {
@@ -210,7 +222,8 @@ function trimConversation(messages: ChatMessage[], maxTokens: number): ChatMessa
  */
 export async function sendChatMessage(
   messages: ChatMessage[],
-  model?: string
+  model?: string,
+  options?: LLMRequestOptions,
 ): Promise<{ content: string; model: string }> {
   const chain = await loadProviderChain();
   const primary = chain[0];
@@ -221,7 +234,7 @@ export async function sendChatMessage(
 
   for (const provider of chain) {
     try {
-      return await callProvider(provider, trimmed, model);
+      return await callProvider(provider, trimmed, model, options);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
       log.warn({ provider: provider.provider, err: lastError.message }, 'LLM provider failed, trying next');
@@ -237,6 +250,12 @@ export async function sendChatMessage(
     content: 'No LLM providers configured. Set ARQITEKT_LLM_KEY or GITHUB_TOKEN.',
     model: model || 'none',
   };
+}
+
+/** Return whether at least one configured provider currently has credentials. */
+export async function isLLMConfigured(): Promise<boolean> {
+  const chain = await loadProviderChain();
+  return chain.some((provider) => Boolean(provider.apiKey));
 }
 
 /**

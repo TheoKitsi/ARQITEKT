@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import { join } from 'path';
 import { stat, readFile } from 'fs/promises';
 import { platform } from 'os';
+import { createChildEnvironment } from './childEnvironment.js';
 import { resolveProjectById } from './projects.js';
 import { createLogger } from './logger.js';
 
@@ -12,6 +13,12 @@ const log = createLogger('buildService');
 // ---------------------------------------------------------------------------
 
 type Framework = 'nextjs' | 'vite' | 'node' | 'flutter';
+
+interface CommandResult {
+  code: number | null;
+  output: string;
+  error?: string;
+}
 
 export interface BuildResult {
   success: boolean;
@@ -46,7 +53,7 @@ async function detectFramework(appDir: string): Promise<Framework> {
 }
 
 function getBuildCommand(framework: Framework): { cmd: string; args: string[] } {
-  const npm = platform() === 'win32' ? 'npm.cmd' : 'npm';
+  const npm = getNpmCommand();
   switch (framework) {
     case 'nextjs': return { cmd: npm, args: ['run', 'build'] };
     case 'vite':   return { cmd: npm, args: ['run', 'build'] };
@@ -54,6 +61,33 @@ function getBuildCommand(framework: Framework): { cmd: string; args: string[] } 
     case 'node':
     default:       return { cmd: npm, args: ['run', 'build'] };
   }
+}
+
+function getNpmCommand(): string {
+  return platform() === 'win32' ? 'npm.cmd' : 'npm';
+}
+
+function runCommand(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  environment: Record<string, string> = { NODE_ENV: 'production' },
+): Promise<CommandResult> {
+  return new Promise((resolve) => {
+    const chunks: string[] = [];
+    const child = spawn(cmd, args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: createChildEnvironment(environment),
+    });
+
+    child.stdout?.on('data', (data: Buffer) => chunks.push(data.toString()));
+    child.stderr?.on('data', (data: Buffer) => chunks.push(data.toString()));
+    child.once('error', (error) => {
+      resolve({ code: null, output: chunks.join(''), error: error.message });
+    });
+    child.once('close', (code) => resolve({ code, output: chunks.join('') }));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -92,40 +126,45 @@ export async function buildProject(projectId: string): Promise<BuildResult> {
   log.info({ projectId, framework, cmd, args }, 'Starting build');
 
   const start = Date.now();
+  let installOutput = '';
 
-  return new Promise<BuildResult>((resolve) => {
-    const chunks: string[] = [];
-    const child = spawn(cmd, args, {
-      cwd: appDir,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NODE_ENV: 'production' },
-      shell: platform() === 'win32',
-    });
+  if (framework !== 'flutter') {
+    try {
+      await stat(join(appDir, 'node_modules'));
+    } catch {
+      log.info({ projectId }, 'Dependencies missing; installing before first build');
+      const install = await runCommand(
+        getNpmCommand(),
+        ['install', '--no-audit', '--no-fund'],
+        appDir,
+        { NODE_ENV: 'development' },
+      );
+      installOutput = `$ npm install --no-audit --no-fund\n${install.output}`;
+      if (install.code !== 0) {
+        return {
+          success: false,
+          framework,
+          output: installOutput,
+          durationMs: Date.now() - start,
+          message: install.error
+            ? `Dependency installation error: ${install.error}`
+            : `Dependency installation failed with exit code ${install.code}`,
+        };
+      }
+    }
+  }
 
-    child.stdout?.on('data', (d: Buffer) => chunks.push(d.toString()));
-    child.stderr?.on('data', (d: Buffer) => chunks.push(d.toString()));
-
-    child.on('error', (err) => {
-      resolve({
-        success: false,
-        framework,
-        output: chunks.join(''),
-        durationMs: Date.now() - start,
-        message: `Build process error: ${err.message}`,
-      });
-    });
-
-    child.on('close', (code) => {
-      const output = chunks.join('');
-      const success = code === 0;
-      log.info({ projectId, success, code, durationMs: Date.now() - start }, 'Build finished');
-      resolve({
-        success,
-        framework,
-        output,
-        durationMs: Date.now() - start,
-        message: success ? 'Build completed successfully' : `Build failed with exit code ${code}`,
-      });
-    });
-  });
+  const build = await runCommand(cmd, args, appDir);
+  const success = build.code === 0;
+  const output = `${installOutput}${installOutput ? '\n' : ''}$ ${cmd} ${args.join(' ')}\n${build.output}`;
+  log.info({ projectId, success, code: build.code, durationMs: Date.now() - start }, 'Build finished');
+  return {
+    success,
+    framework,
+    output,
+    durationMs: Date.now() - start,
+    message: build.error
+      ? `Build process error: ${build.error}`
+      : success ? 'Build completed successfully' : `Build failed with exit code ${build.code}`,
+  };
 }

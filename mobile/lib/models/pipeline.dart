@@ -9,9 +9,9 @@ class GateCheck {
 
   factory GateCheck.fromJson(Map<String, dynamic> json) {
     return GateCheck(
-      label: json['label'] as String? ?? '',
+      label: json['rule'] as String? ?? '',
       passed: json['passed'] as bool? ?? false,
-      detail: json['detail'] as String?,
+      detail: json['details'] as String?,
     );
   }
 }
@@ -34,7 +34,7 @@ class Gap {
 
 class GateResult {
   final String gateId;
-  final String status; // passed, failed, blocked, skipped
+  final String status; // passed, failed, pending, overridden, locked
   final List<GateCheck> checks;
   final List<Gap> gaps;
   final double confidence;

@@ -66,7 +66,7 @@ test.describe('Chat Panel', () => {
   });
 
   test('opens chat panel via FAB', async ({ page }) => {
-    const fab = page.getByRole('button', { name: /Open Chat/i });
+    const fab = page.getByRole('button', { name: /Chat oeffnen|Open Chat/i });
     await expect(fab).toBeVisible();
     await fab.click();
 
@@ -77,7 +77,7 @@ test.describe('Chat Panel', () => {
 
   test('closes chat panel', async ({ page }) => {
     // Open
-    await page.getByRole('button', { name: /Open Chat/i }).click();
+    await page.getByRole('button', { name: /Chat oeffnen|Open Chat/i }).click();
     await expect(page.locator('aside[aria-label="Chat"]')).toBeVisible();
 
     // Close
@@ -87,13 +87,13 @@ test.describe('Chat Panel', () => {
   });
 
   test('chat panel has message input', async ({ page }) => {
-    await page.getByRole('button', { name: /Open Chat/i }).click();
+    await page.getByRole('button', { name: /Chat oeffnen|Open Chat/i }).click();
     const input = page.getByRole('textbox', { name: /Nachricht|message/i });
     await expect(input).toBeVisible();
   });
 
   test('escape closes the chat panel', async ({ page }) => {
-    await page.getByRole('button', { name: /Open Chat/i }).click();
+    await page.getByRole('button', { name: /Chat oeffnen|Open Chat/i }).click();
     await expect(page.locator('aside[aria-label="Chat"]')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('aside[aria-label="Chat"]')).not.toBeVisible();

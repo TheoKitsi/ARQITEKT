@@ -41,7 +41,7 @@ entities:
     filename: "US-{sol}.{n}_{title}.md"
     template: requirements/templates/user-story.md
     allowedParents: [Solution]
-    allowedChildren: [Component]
+    allowedChildren: [Component, UISpec]
 
   - name: Component
     prefix: CMP

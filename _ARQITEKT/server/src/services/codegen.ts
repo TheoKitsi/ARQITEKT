@@ -174,8 +174,9 @@ export async function generateCode(
       }
     }
 
-    logs.push(`\nCodegen complete: ${filesProcessed} files processed, ${filesModified} modified`);
-    return { success: true, filesProcessed, filesModified, logs };
+    const success = filesModified === total;
+    logs.push(`\nCodegen ${success ? 'complete' : 'incomplete'}: ${filesProcessed} files processed, ${filesModified} modified`);
+    return { success, filesProcessed, filesModified, logs };
   } catch (err) {
     return {
       success: false,

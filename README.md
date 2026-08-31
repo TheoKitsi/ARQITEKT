@@ -6,7 +6,7 @@
 
 ## EN: Overview
 
-ARQITEKT guides software projects from idea through structured requirements engineering to deployment. A Hub Dashboard (localhost) manages projects, validates requirements via a 6-gate pipeline (Metaketten), and integrates AI agents for quality assurance.
+ARQITEKT guides software projects from idea through structured requirements engineering to deployment. A Hub Dashboard (localhost) manages projects, validates requirements via a 7-gate pipeline (Metaketten), and integrates AI agents for quality assurance.
 
 ### Architecture
 
@@ -49,7 +49,7 @@ ARQITEKT/
 
 ### Metaketten Pipeline
 
-6 quality gates from idea to code:
+7 quality gates from idea to deployment:
 
 ```
 G0: IDEA -> BC      Business Case (WHO/WHAT/WHY)
@@ -58,6 +58,7 @@ G2: SOL -> US       User Stories with acceptance criteria
 G3: US -> CMP       Components mapped to stories
 G4: CMP -> FN       Functions with pre/post-conditions
 G5: FN -> CODE      All functions approved, ready for implementation
+G6: CODE -> DEPLOY  Release evidence, clean baseline and traceability
 ```
 
 Each gate includes mandatory checks, AI probing agents (socratic, devils_advocate, constraint, example, boundary), and 4-dimension confidence scoring (structural, semantic, consistency, boundary).
@@ -66,7 +67,7 @@ Each gate includes mandatory checks, AI probing agents (socratic, devils_advocat
 
 ## DE: Ueberblick
 
-ARQITEKT begleitet Softwareprojekte von der Idee ueber strukturiertes Requirements Engineering bis zum Deployment. Ein Hub-Dashboard (localhost) verwaltet Projekte, validiert Requirements ueber eine 6-Gate-Pipeline (Metaketten) und integriert KI-Agenten zur Qualitaetssicherung.
+ARQITEKT begleitet Softwareprojekte von der Idee ueber strukturiertes Requirements Engineering bis zum Deployment. Ein Hub-Dashboard (localhost) verwaltet Projekte, validiert Requirements ueber eine 7-Gate-Pipeline (Metaketten) und integriert KI-Agenten zur Qualitaetssicherung.
 
 ### Schnellstart
 
@@ -88,6 +89,7 @@ docker compose up --build           # Hub auf :80
 BC (Business Case)
   SOL (Solution / Loesungsbereich)
     US (User Story)
+      UI (UI Specification) [for user-facing stories]
       CMP (Component / Technisches Modul)
         FN (Function / Atomares Verhalten)
           CONV (Conversation) [optional]

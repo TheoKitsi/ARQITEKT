@@ -12,22 +12,17 @@ test.describe('Header & Navigation', () => {
   });
 
   test('language toggle switches between DE and EN', async ({ page }) => {
-    const langBtn = page.getByRole('button', { name: /sprache|language/i });
-    await expect(langBtn).toBeVisible();
-
-    // Should show current language indicator
-    const langText = langBtn.locator('text=/DE|EN/');
-    await expect(langText).toBeVisible();
-
-    // Click to toggle
+    await page.getByRole('button', { name: /Benutzermenue|User menu/i }).click();
+    const langBtn = page.getByRole('menuitem', { name: /English|Deutsch/i });
     await langBtn.click();
-
-    // After toggle, subtitle text should change
-    await expect(page.getByText(/Von der Idee bis zum App Store|From Idea to App Store/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects', level: 2 })).toBeVisible();
   });
 
-  test('GitHub connect button is visible', async ({ page }) => {
-    await expect(page.getByRole('button', { name: /GitHub/i })).toBeVisible();
+  test('session menu is visible', async ({ page }) => {
+    const menuButton = page.getByRole('button', { name: /Benutzermenue|User menu/i });
+    await menuButton.click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(page.getByText(/Entwickler|Developer/).first()).toBeVisible();
   });
 
   test('brand link navigates to home', async ({ page }) => {
@@ -37,6 +32,6 @@ test.describe('Header & Navigation', () => {
     // Click brand link
     await page.locator('header a').first().click();
     await page.waitForURL('/');
-    await expect(page.getByRole('heading', { name: 'ARQITEKT Hub' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Projekte|Projects/, level: 2 })).toBeVisible();
   });
 });

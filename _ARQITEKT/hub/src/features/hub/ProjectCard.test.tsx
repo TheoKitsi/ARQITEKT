@@ -23,10 +23,6 @@ vi.mock('@/store/api/deployApi', () => ({
   useAppStatusQuery: () => ({ data: undefined }),
 }));
 
-vi.mock('@/store/api/pipelineApi', () => ({
-  useGetPipelineQuery: () => ({ data: undefined }),
-}));
-
 vi.mock('@/store/api/projectsApi', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
@@ -39,9 +35,6 @@ vi.mock('lucide-react', () => ({
   Play: (props: Record<string, unknown>) => <svg data-testid="icon-play" {...props} />,
   ExternalLink: (props: Record<string, unknown>) => <svg data-testid="icon-external" {...props} />,
   Globe: (props: Record<string, unknown>) => <svg data-testid="icon-globe" {...props} />,
-  ShieldCheck: (props: Record<string, unknown>) => <svg data-testid="icon-shield-check" {...props} />,
-  ShieldAlert: (props: Record<string, unknown>) => <svg data-testid="icon-shield-alert" {...props} />,
-  ShieldQuestion: (props: Record<string, unknown>) => <svg data-testid="icon-shield-question" {...props} />,
   ArrowRightCircle: (props: Record<string, unknown>) => <svg data-testid="icon-arrow-right" {...props} />,
 }));
 
@@ -76,7 +69,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
       lifecycle: 'planning',
       tags: [],
     },
-    stats: { bc: 1, sol: 2, us: 5, cmp: 3, fn: 10, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0 },
+    stats: { bc: 1, sol: 2, us: 5, cmp: 3, fn: 10, inf: 0, adr: 0, ntf: 0, conv: 0, fbk: 0, ui: 0 },
     readiness: { authored: 10, approved: 3 },
     ...overrides,
   };

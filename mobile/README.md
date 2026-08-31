@@ -10,7 +10,7 @@
 - View requirements tree with full hierarchy
 - Edit requirement status (idea -> draft -> review -> approved -> implemented)
 - AI chat with project context
-- Pipeline overview: 6 gates, confidence breakdown (structural/semantic/consistency/boundary), drift detection
+- Pipeline overview: 7 gates, confidence breakdown (structural/semantic/consistency/boundary), drift detection
 - Capture and browse feedback
 - Settings: Hub URL configuration, theme
 

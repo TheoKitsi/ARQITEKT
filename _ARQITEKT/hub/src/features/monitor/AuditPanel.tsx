@@ -28,6 +28,7 @@ const ACTION_KEYS: Record<string, string> = {
   'file.renamed': 'auditFileRenamed',
   'project.pushed': 'auditPushed',
   'project.deployed': 'auditDeployed',
+  'project.built': 'auditBuilt',
 };
 
 function formatTime(iso: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
