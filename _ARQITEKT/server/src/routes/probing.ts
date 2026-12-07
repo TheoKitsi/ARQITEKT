@@ -55,6 +55,7 @@ probingRouter.get('/:id/probing/questions', async (req, res, next) => {
       const key = sessionKey(projectId, artifactId);
       const questions = sessions.get(key) ?? [];
       res.json({
+        analyzed: sessions.has(key),
         questions,
         total: questions.length,
         open: questions.filter((q) => q.status === 'open').length,

@@ -73,7 +73,7 @@ export function ProbingDialog({
   const answered = questions.filter((q) => q.status === 'answered').length;
   const skipped = questions.filter((q) => q.status === 'skipped').length;
   const total = questions.length;
-  const completed = total > 0 && openQuestions.length === 0;
+  const completed = (total > 0 || session?.analyzed) && openQuestions.length === 0;
   const progressPercent = total > 0 ? ((answered + skipped) / total) * 100 : 0;
 
   /* ---- Start probing session ---- */
@@ -89,7 +89,7 @@ export function ProbingDialog({
 
   /* ---- Answer ---- */
   const handleAnswer = useCallback(async () => {
-    if (!currentQuestion || !selectedOption) return;
+    if (!currentQuestion || !selectedOption?.trim()) return;
     try {
       await answerQuestion({
         projectId,
@@ -137,7 +137,7 @@ export function ProbingDialog({
   /* ---- Render body ---- */
   const renderBody = () => {
     // No session yet
-    if (total === 0) {
+    if (total === 0 && !completed) {
       return (
         <div className={styles.dialog}>
           <p style={{ color: 'var(--color-text-secondary)', margin: 0, fontSize: 'var(--font-size-sm)' }}>
@@ -193,6 +193,10 @@ export function ProbingDialog({
 
         {/* Options */}
         <div className={styles.options}>
+          {currentQuestion.options.length === 0 && (
+            <Input value={selectedOption ?? ''} maxLength={5000} aria-label={currentQuestion.question}
+              onChange={(event) => setSelectedOption(event.target.value)} />
+          )}
           {currentQuestion.options.map((opt) => (
             <div
               key={opt.id}
@@ -272,7 +276,7 @@ export function ProbingDialog({
             variant="gold"
             onClick={handleAnswer}
             loading={isAnswering}
-            disabled={!selectedOption}
+            disabled={!selectedOption?.trim()}
           >
             {t('submitAnswer')}
           </Button>

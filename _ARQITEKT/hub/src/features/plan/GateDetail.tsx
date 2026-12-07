@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { X, CheckCircle, XCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import {
   useOverrideGateMutation,
-  useEvaluateArtifactConfidenceMutation,
+  useEvaluateGateMutation,
   type GateResult,
   type GateCheck,
   type Gap,
@@ -55,7 +55,7 @@ export function GateDetail({ gate, projectId, onClose }: GateDetailProps) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const { showToast } = useToast();
   const [overrideGate, { isLoading: isOverriding }] = useOverrideGateMutation();
-  const [evaluateConfidence, { isLoading: isReEvaluating }] = useEvaluateArtifactConfidenceMutation();
+  const [evaluateGate, { isLoading: isReEvaluating }] = useEvaluateGateMutation();
   const [overrideReason, setOverrideReason] = useState('');
   const [showOverride, setShowOverride] = useState(false);
 
@@ -133,16 +133,13 @@ export function GateDetail({ gate, projectId, onClose }: GateDetailProps) {
   /* ---- Re-evaluate confidence handler ---- */
   const handleReEvaluate = useCallback(async () => {
     if (!gate) return;
-    const artifactIds = [...new Set(gate.gaps.map((g) => g.artifactId))];
     try {
-      for (const artifactId of artifactIds) {
-        await evaluateConfidence({ projectId, artifactId }).unwrap();
-      }
-      showToast(t('confidenceUpdated', 'Confidence re-evaluated'), 'success');
+      await evaluateGate({ projectId, gateId: gate.gateId }).unwrap();
+      showToast(t('gateEvaluated'), 'success');
     } catch {
       showToast(t('errorGeneric'), 'error');
     }
-  }, [gate, projectId, evaluateConfidence, showToast, t]);
+  }, [gate, projectId, evaluateGate, showToast, t]);
 
   if (!isOpen || !gate) return null;
 
@@ -185,9 +182,10 @@ export function GateDetail({ gate, projectId, onClose }: GateDetailProps) {
             <button
               className={styles.reEvalBtn}
               onClick={handleReEvaluate}
-              disabled={isReEvaluating || gate.gaps.length === 0}
+              disabled={isReEvaluating}
               type="button"
-              aria-label={t('reEvaluateConfidence', 'Re-evaluate confidence')}
+              aria-label={t('evaluateGate')}
+              title={t('evaluateGate')}
             >
               <RefreshCw size={14} className={isReEvaluating ? styles.spinning : ''} />
             </button>

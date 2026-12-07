@@ -5,6 +5,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 /* ------------------------------------------------------------------ */
 
 export interface ChatMessage {
+  projectId?: string;
   id: string;
   role: 'user' | 'assistant';
   content: string;
@@ -25,7 +26,7 @@ export interface ChatState {
 const initialState: ChatState = {
   isOpen: false,
   messages: [],
-  model: 'claude-sonnet',
+  model: '',
   isLoading: false,
 };
 

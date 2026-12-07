@@ -97,6 +97,7 @@ export async function validateProject(
     tree?: TreeNode[];
     confidenceScores?: ConfidenceScore[];
     artifactIndex?: Map<string, IndexedArtifactFile>;
+    cacheOnly?: boolean;
   },
 ): Promise<ValidationResult[]> {
   const tree = prebuilt?.tree ?? await buildTree(projectId);
@@ -557,7 +558,7 @@ export async function validateProject(
   });
 
   // V-019: Cached semantic verification of parent-child scope coherence.
-  const coherenceChecks = await verifyParentChildCoherence(projectId, tree, fileIndex);
+  const coherenceChecks = await verifyParentChildCoherence(projectId, tree, fileIndex, prebuilt?.cacheOnly);
   const coherenceFailures = coherenceChecks.filter((check) => !check.verified || !check.passed);
   results.push({
     rule: 'Cross-reference coherence (parent-child descriptions)',
@@ -602,7 +603,7 @@ export async function validateProject(
   }
 
   // V-023: Cached semantic contradiction analysis for sibling functions.
-  const siblingChecks = await verifySiblingFunctionConsistency(projectId, tree, fileIndex);
+  const siblingChecks = await verifySiblingFunctionConsistency(projectId, tree, fileIndex, prebuilt?.cacheOnly);
   const siblingFailures = siblingChecks.filter((check) => !check.verified || !check.passed);
   results.push({
     rule: 'No logical contradictions between sibling FN specifications',

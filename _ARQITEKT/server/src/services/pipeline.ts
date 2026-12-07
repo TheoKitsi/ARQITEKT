@@ -307,6 +307,9 @@ async function checkG6(
   const failedRules = [...new Set(
     validationResults.filter((result) => !result.passed).map((result) => result.ruleId),
   )];
+  const semanticDetails = validationResults.filter((r) =>
+    !r.passed && (r.ruleId === 'V-019' || r.ruleId === 'V-023'),
+  ).map((r) => r.details).filter(Boolean);
 
   let baselinePassed = false;
   let baselineDetails: string | undefined;
@@ -352,9 +355,11 @@ async function checkG6(
       id: 'G6-C3',
       rule: 'All validation rules V-001 through V-025 pass',
       passed: missingRules.length === 0 && failedRules.length === 0,
-      details: missingRules.length > 0
-        ? `Validation rules not evaluated: ${missingRules.join(', ')}`
-        : failedRules.length > 0 ? `Validation rules failed: ${failedRules.join(', ')}` : undefined,
+      details: [
+        missingRules.length && `Validation rules not evaluated: ${missingRules.join(', ')}`,
+        failedRules.length && `Validation rules failed: ${failedRules.join(', ')}`,
+        ...semanticDetails,
+      ].filter(Boolean).join('; ') || undefined,
       severity: 'critical',
     },
     {
@@ -410,6 +415,14 @@ interface CachedPipelineData {
   artifactIndex: Map<string, IndexedArtifactFile>;
 }
 
+export async function loadPipelineData(projectId: string, cacheOnly: boolean): Promise<CachedPipelineData> {
+  const tree = await buildTree(projectId);
+  const artifactIndex = await buildArtifactIndex(join(await resolveProjectById(projectId), 'requirements'));
+  const allScores = await evaluateAllConfidence(projectId, tree, artifactIndex);
+  const validationResults = await validateProject(projectId, { tree, confidenceScores: allScores, artifactIndex, cacheOnly });
+  return { tree, validationResults, allScores, artifactIndex };
+}
+
 /**
  * Evaluate a single gate for a project.
  * Runs all structural checks + confidence scoring, returns gate result.
@@ -427,12 +440,7 @@ export async function evaluateGate(
     throw Object.assign(new Error(`Unknown gate: ${gateId}`), { status: 400 });
   }
 
-  const tree = cached?.tree ?? await buildTree(projectId);
-  const artifactIndex = cached?.artifactIndex
-    ?? await buildArtifactIndex(join(await resolveProjectById(projectId), 'requirements'));
-  const allScores = cached?.allScores ?? await evaluateAllConfidence(projectId, tree, artifactIndex);
-  const validationResults = cached?.validationResults
-    ?? await validateProject(projectId, { tree, confidenceScores: allScores, artifactIndex });
+  const { tree, allScores, validationResults } = cached ?? await loadPipelineData(projectId, gateId !== 'G6_CODE_TO_DEPLOY');
 
   // Run gate-specific checks
   let checks: GateCheck[];
@@ -500,11 +508,7 @@ export async function getProjectPipeline(projectId: string): Promise<PipelineSta
   const definitions = await loadGateDefinitions();
 
   // Build expensive data ONCE
-  const tree = await buildTree(projectId);
-  const artifactIndex = await buildArtifactIndex(join(await resolveProjectById(projectId), 'requirements'));
-  const allScores = await evaluateAllConfidence(projectId, tree, artifactIndex);
-  const validationResults = await validateProject(projectId, { tree, confidenceScores: allScores, artifactIndex });
-  const cached: CachedPipelineData = { tree, validationResults, allScores, artifactIndex };
+  const cached = await loadPipelineData(projectId, true);
 
   const gates: GateResult[] = [];
   let locked = false;

@@ -68,10 +68,19 @@ const chatApi = baseApi.injectEndpoints({
     getModels: builder.query<AIModel[], void>({
       query: () => '/chat/models',
     }),
+    saveConversation: builder.mutation<unknown, {
+      projectId: string; title: string; messages: Array<{ role: string; content: string }>;
+    }>({
+      query: ({ projectId, ...body }) => ({
+        url: `/projects/${encodeURIComponent(projectId)}/conversations`, method: 'POST', body,
+      }),
+      extraOptions: { maxRetries: 0 },
+    }),
   }),
 });
 
 export const {
   useGetChatConfigQuery,
   useGetModelsQuery,
+  useSaveConversationMutation,
 } = chatApi;

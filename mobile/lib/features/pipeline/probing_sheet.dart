@@ -157,6 +157,7 @@ class _ProbingSheetState extends ConsumerState<_ProbingSheet> {
         reason: reason,
       );
       _skipReasonController.clear();
+      _selectedOptionId = null;
       await _refreshSession();
     } catch (e) {
       if (mounted) {
@@ -342,6 +343,15 @@ class _ProbingSheetState extends ConsumerState<_ProbingSheet> {
       ],
 
       // Options
+      if (q.options.isEmpty)
+        TextField(
+          key: ValueKey(q.id),
+          maxLength: 5000,
+          decoration: InputDecoration(labelText: q.question),
+          onChanged: (value) => setState(() {
+            _selectedOptionId = value.trim().isEmpty ? null : value.trim();
+          }),
+        ),
       ...q.options.map((opt) => Padding(
             padding: const EdgeInsets.only(bottom: Tokens.space2),
             child: _OptionTile(

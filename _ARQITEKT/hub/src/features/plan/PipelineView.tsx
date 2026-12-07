@@ -55,7 +55,7 @@ const GATE_BETWEEN: Record<string, GateId> = {
 export function PipelineView({ projectId, onStageClick }: PipelineViewProps) {
   const { t } = useTranslation();
   const { data: pipeline, isLoading, isFetching, isError, refetch } = useGetPipelineQuery(projectId);
-  const [selectedGate, setSelectedGate] = useState<GateResult | null>(null);
+  const [selectedGate, setSelectedGate] = useState<GateId | null>(null);
 
   const handleRefresh = useCallback(async () => {
     await refetch();
@@ -78,7 +78,7 @@ export function PipelineView({ projectId, onStageClick }: PipelineViewProps) {
             onClick={handleRefresh}
             loading={isFetching}
           >
-            {t('evaluate')}
+            {t('refresh')}
           </Button>
         </div>
       </div>
@@ -139,7 +139,7 @@ export function PipelineView({ projectId, onStageClick }: PipelineViewProps) {
                   <button
                     type="button"
                     className={`${styles.dot} ${gateResult?.needsProbing && status === 'passed' ? styles.dot_probing : styles[`dot_${status}`] ?? ''}`}
-                    onClick={() => !isLocked && gateResult && setSelectedGate(gateResult)}
+                    onClick={() => !isLocked && setSelectedGate(gateId)}
                     aria-label={`G${gateId.charAt(1)}: ${status}${gateResult?.needsProbing ? ' (probing recommended)' : ''}`}
                     disabled={isLocked}
                     title={gateResult?.needsProbing ? t('needsProbing') : undefined}
@@ -154,7 +154,7 @@ export function PipelineView({ projectId, onStageClick }: PipelineViewProps) {
 
       {/* Gate detail slide-in (kept) */}
       <GateDetail
-        gate={selectedGate}
+        gate={selectedGate ? getGateResult(selectedGate) ?? null : null}
         projectId={projectId}
         onClose={() => setSelectedGate(null)}
       />

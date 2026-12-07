@@ -76,6 +76,12 @@ describe('semantic validation cache', () => {
     expect(sendChatMessage).toHaveBeenCalledOnce();
     expect(first.every((result) => result.verified && !result.cached)).toBe(true);
     expect(second.every((result) => result.verified && result.cached)).toBe(true);
+    const changed = await verifyParentChildCoherence('project', tree, index('New scope'), true);
+    expect(changed.some((result) => !result.verified && !result.passed)).toBe(true);
+    expect(changed.some((result) => result.cached && result.passed)).toBe(true);
+    const siblings = await verifySiblingFunctionConsistency('project', tree, index(), true);
+    expect(siblings.every((result) => !result.verified && !result.passed)).toBe(true);
+    expect(sendChatMessage).toHaveBeenCalledOnce();
     expect(writeFile).toHaveBeenCalled();
     expect(vi.mocked(sendChatMessage).mock.calls[0]?.[2]).toEqual(expect.objectContaining({
       maxTokens: 1200,

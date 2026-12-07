@@ -2,6 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { addMessage, updateMessage, setLoading } from '../slices/chatSlice';
 
 interface StreamChatArgs {
+  projectId?: string;
   message: string;
   model?: string;
   context?: string;
@@ -13,11 +14,11 @@ interface StreamChatArgs {
  */
 export const streamChat = createAsyncThunk<void, StreamChatArgs>(
   'chat/stream',
-  async ({ message, model, context }, { dispatch, signal }) => {
-    const msgId = `msg-${Date.now()}`;
+  async ({ message, model, context, projectId }, { dispatch, signal, requestId }) => {
+    const msgId = `assistant-${requestId}`;
 
     // Add placeholder assistant message
-    dispatch(addMessage({ id: msgId, role: 'assistant', content: '', timestamp: Date.now() }));
+    dispatch(addMessage({ id: msgId, role: 'assistant', content: '', timestamp: Date.now(), projectId }));
     dispatch(setLoading(true));
 
     let accumulated = '';
@@ -27,7 +28,7 @@ export const streamChat = createAsyncThunk<void, StreamChatArgs>(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ message, model, context }),
+        body: JSON.stringify({ message, model, context, projectId }),
         signal,
       });
 

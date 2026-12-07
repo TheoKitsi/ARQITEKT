@@ -12,6 +12,7 @@ export interface UsageEntry {
   totalTokens: number;
   latencyMs: number;
   streaming: boolean;
+  estimated: boolean;
   projectId?: string;
   task?: string;
 }
@@ -23,6 +24,8 @@ export interface UsageSummary {
   totalTokens: number;
   avgLatencyMs: number;
   byModel: Record<string, { calls: number; tokens: number }>;
+  byTask: Record<string, { calls: number; promptTokens: number; completionTokens: number }>;
+  estimatedCalls: number;
   recentEntries: UsageEntry[];
 }
 
@@ -62,6 +65,7 @@ export function getUsageSummary(sinceMs?: number, projectId?: string): UsageSumm
   }
 
   const byModel: Record<string, { calls: number; tokens: number }> = {};
+  const byTask: UsageSummary['byTask'] = {};
   let totalPrompt = 0;
   let totalCompletion = 0;
   let totalLatency = 0;
@@ -75,6 +79,12 @@ export function getUsageSummary(sinceMs?: number, projectId?: string): UsageSumm
     bucket.calls += 1;
     bucket.tokens += e.totalTokens;
     byModel[e.model] = bucket;
+    const task = e.task ?? 'other';
+    const taskUsage = byTask[task] ?? { calls: 0, promptTokens: 0, completionTokens: 0 };
+    taskUsage.calls++;
+    taskUsage.promptTokens += e.promptTokens;
+    taskUsage.completionTokens += e.completionTokens;
+    byTask[task] = taskUsage;
   }
 
   return {
@@ -84,6 +94,8 @@ export function getUsageSummary(sinceMs?: number, projectId?: string): UsageSumm
     totalTokens: totalPrompt + totalCompletion,
     avgLatencyMs: filtered.length > 0 ? Math.round(totalLatency / filtered.length) : 0,
     byModel,
+    byTask,
+    estimatedCalls: filtered.filter((entry) => entry.estimated).length,
     recentEntries: filtered.slice(-20),
   };
 }

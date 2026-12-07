@@ -77,7 +77,8 @@ class ApiClient {
     String? model,
     String? context,
   }) async {
-    final res = await _dio.post('/projects/$projectId/chat/send', data: {
+    final res = await _dio.post('/chat/send', data: {
+      'projectId': projectId,
       'message': message,
       if (model != null) 'model': model,
       if (context != null) 'context': context,

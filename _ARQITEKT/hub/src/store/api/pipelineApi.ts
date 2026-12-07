@@ -97,6 +97,7 @@ export interface ProbingSessionResponse {
 }
 
 export interface ProbingQuestionsResponse {
+  analyzed?: boolean;
   questions: ProbingQuestion[];
   total: number;
   open: number;
@@ -125,6 +126,7 @@ const pipelineApi = baseApi.injectEndpoints({
 
     /* ---- Evaluate a single gate ---- */
     evaluateGate: builder.mutation<GateResult, { projectId: string; gateId: GateId }>({
+      extraOptions: { maxRetries: 0 },
       query: ({ projectId, gateId }) => ({
         url: `/projects/${projectId}/pipeline/gate/${gateId}`,
         method: 'POST',
@@ -175,6 +177,7 @@ const pipelineApi = baseApi.injectEndpoints({
 
     /* ---- Start probing (analyze gaps + generate questions) ---- */
     startProbing: builder.mutation<ProbingSessionResponse, { projectId: string; artifactId: string }>({
+      extraOptions: { maxRetries: 0 },
       query: ({ projectId, artifactId }) => ({
         url: `/projects/${projectId}/probing/analyze`,
         method: 'POST',

@@ -1,9 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { Github } from 'lucide-react';
 import { useAppSelector, useAppDispatch } from '@/store/hooks';
 import { setModel } from '@/store/slices/chatSlice';
 import { useGetModelsQuery } from '@/store/api/chatApi';
-import { useAnyProviderConnected } from '@/components/ui/ProviderLoginGate';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import styles from './ModelSelector.module.css';
@@ -37,20 +35,7 @@ export function ModelSelector() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const currentModel = useAppSelector((s) => s.chat.model);
-  const isConnected = useAnyProviderConnected();
-  const { data: models, isLoading, isError } = useGetModelsQuery(undefined, { skip: !isConnected });
-
-  /* Voice/speech transcription uses browser SpeechRecognition, not LLM — exempt from auth gate */
-  if (!isConnected) {
-    return (
-      <div className={styles.wrapper}>
-        <div className={styles.authHint}>
-          <Github size={14} />
-          <span>{t('signInForModels')}</span>
-        </div>
-      </div>
-    );
-  }
+  const { data: models, isLoading, isError } = useGetModelsQuery();
 
   const availableModels = isError || !models ? [] : models;
   const selectedModel = availableModels.find((m) => m.id === currentModel);
@@ -76,22 +61,23 @@ export function ModelSelector() {
           onChange={handleChange}
           aria-label={t('model', 'Model')}
         >
+          <option value="">{t('serverDefaultModel')}</option>
           {availableModels.map((model) => (
             <option key={model.id} value={model.id} disabled={!model.available}>
-              {model.name} ({model.provider}) — {formatContextWindow(model.contextWindow)}
+              {model.name} ({model.provider}){model.contextWindow > 0 && ` — ${formatContextWindow(model.contextWindow)}`}
             </option>
           ))}
         </select>
         <div className={styles.selectDisplay}>
           <span className={styles.modelName}>
-            {selectedModel?.name ?? currentModel}
+            {selectedModel?.name ?? (currentModel || t('serverDefaultModel'))}
           </span>
           {selectedModel && (
             <Badge variant={providerVariant(selectedModel.provider)}>
               {selectedModel.provider}
             </Badge>
           )}
-          {selectedModel && (
+          {selectedModel && selectedModel.contextWindow > 0 && (
             <span className={styles.contextInfo}>
               {formatContextWindow(selectedModel.contextWindow)}
             </span>

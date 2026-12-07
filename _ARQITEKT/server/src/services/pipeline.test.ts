@@ -142,6 +142,7 @@ describe('pipeline service', () => {
       expect(mockEvalAll).toHaveBeenCalledOnce();
       expect(mockValidate).toHaveBeenCalledWith('001_SOCIAL', expect.objectContaining({
         tree: TREE_WITH_BC_AND_SOL,
+        cacheOnly: true,
         confidenceScores: expect.any(Array),
       }));
     });

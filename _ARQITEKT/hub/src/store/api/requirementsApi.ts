@@ -172,6 +172,8 @@ const requirementsApi = baseApi.injectEndpoints({
     }),
 
     validate: builder.mutation<ValidationResult, string>({
+      extraOptions: { maxRetries: 0 },
+      invalidatesTags: (_result, _error, id) => [{ type: 'Pipeline', id }],
       query: (projectId) => ({
         url: `/projects/${projectId}/validate`,
         method: 'POST',

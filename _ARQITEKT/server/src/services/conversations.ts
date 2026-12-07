@@ -1,7 +1,9 @@
 import { readFile, readdir, writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
+import { randomUUID } from 'crypto';
 import { resolveProjectById } from './projects.js';
 import { parseFrontmatter } from './frontmatter.js';
+import { parseYaml } from './yaml.js';
 import { createLogger } from './logger.js';
 import type { ChatMessage } from '../types/project.js';
 
@@ -32,10 +34,12 @@ async function getConversationsDir(projectId: string): Promise<string> {
  *   ## Assistant
  *   response text
  */
-function parseMessages(body: string): ChatMessage[] {
+function parseMessages(body: string, separator?: unknown): ChatMessage[] {
   const messages: ChatMessage[] = [];
   // Split on ## headings that indicate role
-  const sections = body.split(/^## /m).filter(Boolean);
+  const sections = typeof separator === 'string' && separator
+    ? body.replace(/\r\n/g, '\n').trimStart().split(`\n\n<!-- ${separator} -->\n\n`).map((section) => section.replace(/^## /, ''))
+    : body.split(/^## (?=(?:user|assistant|system)\s*$)/im).filter(Boolean);
 
   for (const section of sections) {
     const newlineIndex = section.indexOf('\n');
@@ -66,13 +70,26 @@ function parseMessages(body: string): ChatMessage[] {
 /**
  * Serialize chat messages to markdown body format.
  */
-function serializeMessages(messages: ChatMessage[]): string {
+function serializeMessages(messages: ChatMessage[], separator: string): string {
   return messages
     .map((msg) => {
       const heading = msg.role.charAt(0).toUpperCase() + msg.role.slice(1);
       return `## ${heading}\n\n${msg.content}`;
     })
-    .join('\n\n');
+    .join(`\n\n<!-- ${separator} -->\n\n`);
+}
+
+function decodeConversation(content: string, fallbackId: string): Conversation {
+  const { data, body } = parseFrontmatter(content);
+  const header = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  // Old conversations used loosely escaped, hand-written frontmatter.
+  const fm = data.separator && header ? parseYaml(header[1]!) : data;
+  return {
+    id: String(fm.id || fallbackId),
+    title: String(fm.title || fallbackId),
+    messages: parseMessages(body, fm.separator),
+    createdAt: String(fm.created ?? ''),
+  };
 }
 
 /**
@@ -99,14 +116,7 @@ export async function listConversations(projectId: string): Promise<Conversation
   for (const file of mdFiles) {
     try {
       const content = await readFile(join(dirPath, file), 'utf-8');
-      const { data: fm, body } = parseFrontmatter(content);
-
-      conversations.push({
-        id: fm.id as string || file.replace('.md', ''),
-        title: fm.title as string || file.replace('.md', ''),
-        messages: parseMessages(body),
-        createdAt: fm.created as string || '',
-      });
+      conversations.push(decodeConversation(content, file.replace('.md', '')));
     } catch {
       // Skip unreadable files
     }
@@ -140,30 +150,20 @@ export async function saveConversation(
     // Directory may not exist yet (already created by getConversationsDir)
   }
 
-  const nextNum = maxNum + 1;
-  const convId = `CONV-${nextNum}`;
   const createdAt = new Date().toISOString();
-
-  const frontmatter = [
-    '---',
-    `id: "${convId}"`,
-    `title: "${data.title.replace(/"/g, '\\"')}"`,
-    `created: "${createdAt}"`,
-    '---',
-  ].join('\n');
-
-  const body = serializeMessages(data.messages);
-  const fileContent = `${frontmatter}\n\n${body}\n`;
-
-  const fileName = `${convId}.md`;
-  await writeFile(join(dirPath, fileName), fileContent, 'utf-8');
-
-  return {
-    id: convId,
-    title: data.title,
-    messages: data.messages,
-    createdAt,
-  };
+  const separator = randomUUID();
+  const body = serializeMessages(data.messages, separator);
+  for (let next = maxNum + 1; ; next++) {
+    const id = `CONV-${next}`;
+    const title = data.title.replace(/\s+/g, ' ').trim();
+    const fileContent = `---\nid: "${id}"\ntitle: ${JSON.stringify(title)}\ncreated: "${createdAt}"\nseparator: ${separator}\n---\n\n${body}\n`;
+    try {
+      await writeFile(join(dirPath, `${id}.md`), fileContent, { flag: 'wx' });
+      return { id, title, messages: data.messages, createdAt };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
 }
 
 /**
@@ -179,13 +179,7 @@ export async function readConversation(
   const directPath = join(dirPath, `${convId}.md`);
   try {
     const content = await readFile(directPath, 'utf-8');
-    const { data: fm, body } = parseFrontmatter(content);
-    return {
-      id: fm.id as string || convId,
-      title: fm.title as string || convId,
-      messages: parseMessages(body),
-      createdAt: fm.created as string || '',
-    };
+    return decodeConversation(content, convId);
   } catch {
     // Direct filename didn't match, search all files
   }
@@ -204,15 +198,8 @@ export async function readConversation(
     if (!file.endsWith('.md')) continue;
     try {
       const content = await readFile(join(dirPath, file), 'utf-8');
-      const { data: fm, body } = parseFrontmatter(content);
-      if (fm.id === convId) {
-        return {
-          id: convId,
-          title: fm.title as string || file.replace('.md', ''),
-          messages: parseMessages(body),
-          createdAt: fm.created as string || '',
-        };
-      }
+      const conversation = decodeConversation(content, file.replace('.md', ''));
+      if (conversation.id === convId) return conversation;
     } catch {
       // Skip unreadable files
     }

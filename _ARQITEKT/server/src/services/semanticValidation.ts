@@ -207,6 +207,7 @@ export async function verifyParentChildCoherence(
   projectId: string,
   tree: TreeNode[],
   index: Map<string, IndexedArtifactFile>,
+  cacheOnly = false,
 ): Promise<SemanticVerification[]> {
   const pairs = collectParentChildPairs(tree);
   if (pairs.length === 0) return [];
@@ -227,7 +228,7 @@ export async function verifyParentChildCoherence(
     return !hit;
   });
 
-  if (misses.length > 0 && await isLLMConfigured()) {
+  if (!cacheOnly && misses.length > 0 && await isLLMConfigured()) {
     for (let offset = 0; offset < misses.length; offset += 12) {
       const batch = misses.slice(offset, offset + 12);
       try {
@@ -279,7 +280,7 @@ export async function verifyParentChildCoherence(
     subjectId: item.subjectId,
     passed: false,
     verified: false,
-    reason: 'Semantic parent-child coherence has not been verified',
+    reason: cacheOnly ? 'Current content requires semantic review (V-019)' : 'Semantic parent-child coherence has not been verified',
     cached: false,
   });
 }
@@ -288,6 +289,7 @@ export async function verifySiblingFunctionConsistency(
   projectId: string,
   tree: TreeNode[],
   index: Map<string, IndexedArtifactFile>,
+  cacheOnly = false,
 ): Promise<SemanticVerification[]> {
   const components = collectParentChildPairs(tree)
     .map(({ child }) => child)
@@ -316,7 +318,7 @@ export async function verifySiblingFunctionConsistency(
     return !hit;
   });
 
-  if (misses.length > 0 && await isLLMConfigured()) {
+  if (!cacheOnly && misses.length > 0 && await isLLMConfigured()) {
     for (let offset = 0; offset < misses.length; offset += 8) {
       const batch = misses.slice(offset, offset + 8);
       try {
@@ -368,7 +370,7 @@ export async function verifySiblingFunctionConsistency(
     subjectId: item.subjectId,
     passed: false,
     verified: false,
-    reason: 'Semantic sibling-function contradiction analysis has not been performed',
+    reason: cacheOnly ? 'Current content requires semantic review (V-023)' : 'Semantic sibling-function contradiction analysis has not been performed',
     cached: false,
   });
 }

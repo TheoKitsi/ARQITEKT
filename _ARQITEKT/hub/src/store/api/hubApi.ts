@@ -35,6 +35,9 @@ export interface LlmUsageEntry {
   totalTokens: number;
   latencyMs: number;
   streaming: boolean;
+  estimated: boolean;
+  projectId?: string;
+  task?: string;
 }
 
 export interface StarterTemplate {
@@ -51,6 +54,8 @@ export interface LlmUsageSummary {
   totalTokens: number;
   avgLatencyMs: number;
   byModel: Record<string, { calls: number; tokens: number }>;
+  byTask: Record<string, { calls: number; promptTokens: number; completionTokens: number }>;
+  estimatedCalls: number;
   recentEntries: LlmUsageEntry[];
 }
 

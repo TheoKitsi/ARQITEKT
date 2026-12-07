@@ -81,6 +81,7 @@ export const createFunctionSchema = z.object({
 /* ------------------------------------------------------------------ */
 
 export const chatSendSchema = z.object({
+  projectId: z.string().regex(/^[A-Za-z0-9_-]+$/).max(100).optional(),
   message: z.string().min(1).max(10000),
   model: z.string().max(100).optional(),
   context: z.string().max(5000).optional(),

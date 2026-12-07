@@ -1,4 +1,11 @@
 {
+  "gateEvaluated": "Gate evaluation complete.",
+  "evaluateGate": "Evaluate gate again (includes semantic AI checks for G6)",
+  "llmTaskTokens": "Input: {{input}} · Output: {{output}} tokens",
+  "serverDefaultModel": "Server default",
+  "chatSaveFailed": "Could not save the conversation.",
+  "chatSaveProject": "Conversations can be saved inside a project.",
+  "llmEstimatedCalls": "Calls with estimated token usage: {{count}}",
   "projects": "Projects",
   "hubSub": "Your apps and projects",
   "hubSubFull": "From Idea to App Store — Step by Step",

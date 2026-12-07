@@ -11,7 +11,7 @@ const log = createLogger('llm');
 interface LLMProvider {
   provider: string;
   model: string;
-  apiKey?: string;
+  apiKeyEnv?: string;
   endpoint: string;
   temperature: number;
   maxTokens: number;
@@ -64,7 +64,7 @@ async function loadProviderChain(): Promise<LLMProvider[]> {
       providers.push({
         provider: llm.provider || 'deepseek',
         model: llm.model || 'deepseek-chat',
-        apiKey: llm.api_key_env ? process.env[llm.api_key_env] : undefined,
+        apiKeyEnv: llm.api_key_env,
         endpoint: llm.endpoint || 'https://api.deepseek.com/v1/chat/completions',
         temperature: llm.temperature ?? 0.7,
         maxTokens: llm.max_tokens ?? 4096,
@@ -76,7 +76,7 @@ async function loadProviderChain(): Promise<LLMProvider[]> {
           providers.push({
             provider: fb.provider || 'openai',
             model: fb.model || 'gpt-4o',
-            apiKey: fb.api_key_env ? process.env[fb.api_key_env] : undefined,
+            apiKeyEnv: fb.api_key_env,
             endpoint: fb.endpoint || 'https://api.openai.com/v1/chat/completions',
             temperature: llm.temperature ?? 0.7,
             maxTokens: llm.max_tokens ?? 4096,
@@ -93,7 +93,7 @@ async function loadProviderChain(): Promise<LLMProvider[]> {
     providers.push({
       provider: process.env.LLM_PROVIDER || 'github',
       model: process.env.LLM_MODEL || 'gpt-4o',
-      apiKey: process.env.GITHUB_TOKEN,
+      apiKeyEnv: 'GITHUB_TOKEN',
       endpoint: process.env.LLM_ENDPOINT || 'https://models.inference.ai.azure.com/chat/completions',
       temperature: 0.7,
       maxTokens: 2048,
@@ -107,19 +107,35 @@ async function loadProviderChain(): Promise<LLMProvider[]> {
 /**
  * Get LLM configuration (primary provider).
  */
-export function getLLMConfig(): {
-  provider: string;
-  model: string;
-  apiKey?: string;
-  endpoint?: string;
-} {
-  // Synchronous fallback for code that calls this synchronously
+export async function getLLMConfig() {
+  const chain = await loadProviderChain();
+  const available = chain.filter(hasCredentials);
+  const primary = available[0] ?? chain[0]!;
   return {
-    provider: process.env.LLM_PROVIDER || 'github',
-    model: process.env.LLM_MODEL || 'gpt-4o',
-    apiKey: process.env.GITHUB_TOKEN,
-    endpoint: process.env.LLM_ENDPOINT || 'https://models.inference.ai.azure.com',
+    configured: available.length > 0, provider: primary.provider,
+    model: primary.model, defaultModel: primary.model, availableModels: available.map((p) => p.model),
   };
+}
+
+function hasCredentials(provider: LLMProvider): boolean {
+  return Boolean(provider.apiKeyEnv && process.env[provider.apiKeyEnv]);
+}
+
+async function routedProviders(model?: string): Promise<LLMProvider[]> {
+  const available = (await loadProviderChain()).filter(hasCredentials);
+  if (!available.length) throw new Error('No configured LLM provider has credentials');
+  if (!model) return available;
+  let selected = available.find((provider) => provider.model === model);
+  if (!selected && model === process.env.SEMANTIC_VALIDATION_MODEL) {
+    const [primary] = await loadProviderChain();
+    if (primary && hasCredentials(primary)) selected = primary;
+  }
+  if (!selected) {
+    const github = available.find((provider) => provider.provider === 'github');
+    if (github && (await listGithubModels()).some((entry) => entry.id === model)) selected = github;
+  }
+  if (!selected) throw Object.assign(new Error(`Model is unavailable: ${model}`), { status: 400 });
+  return [{ ...selected, model }, ...available.filter((p) => p !== selected)];
 }
 
 /**
@@ -128,14 +144,9 @@ export function getLLMConfig(): {
 async function callProvider(
   provider: LLMProvider,
   messages: ChatMessage[],
-  modelOverride?: string,
   options?: LLMRequestOptions,
-): Promise<{ content: string; model: string }> {
-  const useModel = modelOverride || provider.model;
-
-  if (!provider.apiKey) {
-    throw new Error(`No API key for provider "${provider.provider}"`);
-  }
+): Promise<{ content: string; model: string; finishReason?: string }> {
+  const useModel = provider.model;
 
   const startTime = Date.now();
 
@@ -143,7 +154,7 @@ async function callProvider(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${provider.apiKey}`,
+      Authorization: `Bearer ${process.env[provider.apiKeyEnv!]}`,
     },
     body: JSON.stringify({
       model: useModel,
@@ -161,7 +172,7 @@ async function callProvider(
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string } }>;
+    choices: Array<{ message: { content: string }; finish_reason?: string }>;
     model: string;
     usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   };
@@ -179,13 +190,15 @@ async function callProvider(
     totalTokens: data.usage?.total_tokens ?? (estimateTokens(promptText) + estimateTokens(content)),
     latencyMs,
     streaming: false,
+    estimated: data.usage?.prompt_tokens == null || data.usage?.completion_tokens == null,
     projectId: options?.projectId,
     task: options?.task,
   });
 
   return {
     content,
-    model: data.model,
+    model: data.model ?? useModel,
+    finishReason: data.choices[0]?.finish_reason,
   };
 }
 
@@ -199,9 +212,11 @@ function trimConversation(messages: ChatMessage[], maxTokens: number): ChatMessa
   const system = messages.filter((m) => m.role === 'system');
   const nonSystem = messages.filter((m) => m.role !== 'system');
 
-  let systemChars = system.reduce((sum, m) => sum + m.content.length, 0);
+  const systemChars = system.reduce((sum, m) => sum + m.content.length, 0);
   const available = budgetChars - systemChars;
-  if (available <= 0) return system.slice(0, 1);
+  if (available <= 0 || (nonSystem.at(-1)?.content.length ?? 0) > available) {
+    throw Object.assign(new Error('Required input exceeds the model input budget'), { status: 413 });
+  }
 
   // Keep as many recent messages as fit
   const kept: ChatMessage[] = [];
@@ -224,8 +239,8 @@ export async function sendChatMessage(
   messages: ChatMessage[],
   model?: string,
   options?: LLMRequestOptions,
-): Promise<{ content: string; model: string }> {
-  const chain = await loadProviderChain();
+): Promise<{ content: string; model: string; finishReason?: string }> {
+  const chain = await routedProviders(model);
   const primary = chain[0];
   // Trim conversation to fit within the provider's max_tokens context budget
   const contextBudget = (primary?.maxTokens ?? 4096) * 2; // allow 2x max_tokens for context
@@ -234,28 +249,20 @@ export async function sendChatMessage(
 
   for (const provider of chain) {
     try {
-      return await callProvider(provider, trimmed, model, options);
+      return await callProvider(provider, trimmed, options);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
       log.warn({ provider: provider.provider, err: lastError.message }, 'LLM provider failed, trying next');
     }
   }
 
-  // All providers failed
-  if (lastError) {
-    throw lastError;
-  }
-
-  return {
-    content: 'No LLM providers configured. Set ARQITEKT_LLM_KEY or GITHUB_TOKEN.',
-    model: model || 'none',
-  };
+  throw lastError ?? new Error('No LLM provider available');
 }
 
 /** Return whether at least one configured provider currently has credentials. */
 export async function isLLMConfigured(): Promise<boolean> {
   const chain = await loadProviderChain();
-  return chain.some((provider) => Boolean(provider.apiKey));
+  return chain.some(hasCredentials);
 }
 
 /**
@@ -265,26 +272,24 @@ export async function isLLMConfigured(): Promise<boolean> {
 async function* streamProvider(
   provider: LLMProvider,
   messages: ChatMessage[],
-  modelOverride?: string,
+  options?: LLMRequestOptions,
 ): AsyncGenerator<{ delta: string; model: string; done: boolean }> {
-  const useModel = modelOverride || provider.model;
-
-  if (!provider.apiKey) {
-    throw new Error(`No API key for provider "${provider.provider}"`);
-  }
+  const useModel = provider.model;
+  const startTime = Date.now();
 
   const response = await fetch(provider.endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${provider.apiKey}`,
+      Authorization: `Bearer ${process.env[provider.apiKeyEnv!]}`,
     },
     body: JSON.stringify({
       model: useModel,
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
-      max_tokens: provider.maxTokens,
+      max_tokens: options?.maxTokens ?? provider.maxTokens,
       temperature: provider.temperature,
       stream: true,
+      ...(['deepseek', 'openai', 'github'].includes(provider.provider) && { stream_options: { include_usage: true } }),
     }),
     signal: AbortSignal.timeout(config.llmTimeout),
   });
@@ -300,36 +305,51 @@ async function* streamProvider(
 
   const decoder = new TextDecoder();
   let buffer = '';
-
-  for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
-    buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || !trimmed.startsWith('data: ')) continue;
-      const payload = trimmed.slice(6);
-      if (payload === '[DONE]') {
-        yield { delta: '', model: useModel, done: true };
-        return;
-      }
-      try {
-        const parsed = JSON.parse(payload) as {
-          choices: Array<{ delta: { content?: string } }>;
-          model?: string;
-        };
-        const delta = parsed.choices[0]?.delta?.content ?? '';
-        if (delta) {
-          yield { delta, model: parsed.model ?? useModel, done: false };
+  let completionChars = 0;
+  let actualModel = useModel;
+  let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+  try {
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const payload = trimmed.slice(5).trimStart();
+        if (payload === '[DONE]') {
+          yield { delta: '', model: actualModel, done: true };
+          return;
         }
-      } catch {
-        // Skip malformed JSON lines
+        try {
+          const parsed = JSON.parse(payload) as {
+            choices?: Array<{ delta?: { content?: string } }>;
+            model?: string;
+            usage?: typeof usage;
+          };
+          usage = parsed.usage ?? usage;
+          actualModel = parsed.model ?? actualModel;
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) {
+            completionChars += delta.length;
+            yield { delta, model: actualModel, done: false };
+          }
+        } catch {
+          // Skip malformed SSE events.
+        }
       }
     }
+    yield { delta: '', model: actualModel, done: true };
+  } finally {
+    const promptTokens = usage?.prompt_tokens ?? estimateTokens(messages.map((m) => m.content).join(''));
+    const completionTokens = usage?.completion_tokens ?? Math.ceil(completionChars / 4);
+    recordUsage({
+      timestamp: Date.now(), model: actualModel, provider: provider.provider, promptTokens,
+      completionTokens, totalTokens: promptTokens + completionTokens, latencyMs: Date.now() - startTime,
+      streaming: true, estimated: usage?.prompt_tokens == null || usage?.completion_tokens == null,
+      projectId: options?.projectId, task: options?.task,
+    });
   }
-
-  yield { delta: '', model: useModel, done: true };
 }
 
 /**
@@ -339,18 +359,24 @@ async function* streamProvider(
 export async function* streamChatMessage(
   messages: ChatMessage[],
   model?: string,
+  options?: LLMRequestOptions,
 ): AsyncGenerator<{ delta: string; model: string; done: boolean }> {
-  const chain = await loadProviderChain();
+  const chain = await routedProviders(model);
   const primary = chain[0];
   const contextBudget = (primary?.maxTokens ?? 4096) * 2;
   const trimmed = trimConversation(messages, contextBudget);
   let lastError: Error | null = null;
 
   for (const provider of chain) {
+    let started = false;
     try {
-      yield* streamProvider(provider, trimmed, model);
+      for await (const chunk of streamProvider(provider, trimmed, options)) {
+        started ||= Boolean(chunk.delta);
+        yield chunk;
+      }
       return;
     } catch (err) {
+      if (started) throw err;
       lastError = err instanceof Error ? err : new Error(String(err));
       log.warn({ provider: provider.provider, err: lastError.message }, 'LLM stream provider failed, trying next');
     }
@@ -362,19 +388,19 @@ export async function* streamChatMessage(
 }
 
 /**
- * List available AI models from all connected providers.
- * Fetches from GitHub Models and Anthropic in parallel.
- * Returns empty list if no provider is connected.
+ * Offer only models routable through configured chat endpoints.
  */
 export async function listModels(): Promise<
   Array<{ id: string; name: string; provider: string; contextWindow: number; available: boolean }>
 > {
-  const [githubModels, anthropicModels] = await Promise.all([
-    listGithubModels(),
-    listAnthropicModels(),
-  ]);
-
-  return [...githubModels, ...anthropicModels];
+  const chain = (await loadProviderChain()).filter(hasCredentials);
+  const discovered = chain.some((provider) => provider.provider === 'github') ? await listGithubModels() : [];
+  return [
+    ...chain.filter((p) => !discovered.some((m) => m.id === p.model)).map((p) => ({
+      id: p.model, name: p.model, provider: p.provider, contextWindow: 0, available: true,
+    })),
+    ...discovered,
+  ];
 }
 
 /**
@@ -421,14 +447,4 @@ async function listGithubModels(): Promise<
     log.warn({ err }, 'Failed to fetch models from GitHub Models API');
     return [];
   }
-}
-
-/**
- * Fetch models from Anthropic API.
- */
-async function listAnthropicModels(): Promise<
-  Array<{ id: string; name: string; provider: string; contextWindow: number; available: boolean }>
-> {
-  const { listAnthropicModels: fetchList } = await import('./anthropic.js');
-  return fetchList();
 }

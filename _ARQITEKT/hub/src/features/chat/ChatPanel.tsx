@@ -1,9 +1,12 @@
 import {
   useEffect,
+  useMemo,
   useCallback,
   useRef,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMatch } from 'react-router-dom';
+import { useSaveConversationMutation } from '@/store/api/chatApi';
 import { X, Bot, Save, Wand2 } from 'lucide-react';
 import { useAppSelector, useAppDispatch } from '@/store/hooks';
 import {
@@ -27,7 +30,10 @@ export function ChatPanel() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const { showToast } = useToast();
-  const { isOpen, messages, model, isLoading } = useAppSelector((s) => s.chat);
+  const projectId = useMatch('/projects/:projectId/*')?.params.projectId;
+  const { isOpen, messages: allMessages, model, isLoading } = useAppSelector((s) => s.chat);
+  const messages = useMemo(() => allMessages.filter((m) => m.projectId === projectId), [allMessages, projectId]);
+  const [saveConversation, { isLoading: saving }] = useSaveConversationMutation();
   const panelRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -66,19 +72,29 @@ export function ChatPanel() {
         role: 'user',
         content: text,
         timestamp: Date.now(),
+        projectId,
       };
 
       dispatch(addMessage(userMsg));
-      dispatch(streamChat({ message: text, model }));
+      dispatch(streamChat({ message: text, model: model || undefined, projectId }));
     },
-    [isLoading, model, dispatch],
+    [isLoading, model, projectId, dispatch],
   );
 
   /* ---- Save conversation ---- */
-  const handleSave = useCallback(() => {
-    if (messages.length === 0) return;
-    showToast(t('savedConv'), 'success');
-  }, [messages, showToast, t]);
+  const handleSave = useCallback(async () => {
+    if (!projectId || !messages.length || saving || isLoading) return;
+    try {
+      await saveConversation({
+        projectId,
+        title: messages[0]!.content.trim().slice(0, 200) || t('chat'),
+        messages: messages.map(({ role, content }) => ({ role, content })),
+      }).unwrap();
+      showToast(t('savedConv'), 'success');
+    } catch {
+      showToast(t('chatSaveFailed'), 'error');
+    }
+  }, [projectId, messages, saving, isLoading, saveConversation, showToast, t]);
 
   /* ---- Formalize -> Copilot ---- */
   const handleFormalize = useCallback(() => {
@@ -137,7 +153,8 @@ export function ChatPanel() {
           variant="outlined"
           size="sm"
           onClick={handleSave}
-          disabled={messages.length === 0}
+          disabled={!projectId || messages.length === 0 || isLoading || saving}
+          title={!projectId ? t('chatSaveProject') : undefined}
           icon={<Save size={14} />}
         >
           {t('chatSave')}

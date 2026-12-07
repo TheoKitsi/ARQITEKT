@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { sendChatMessage, streamChatMessage, listModels, getLLMConfig } from '../services/llm.js';
 import { validate, chatSendSchema } from '../middleware/validation.js';
 import { getProjectPipeline } from '../services/pipeline.js';
+import type { ChatMessage } from '../types/project.js';
 
 export const chatRouter = Router();
 
@@ -14,28 +15,29 @@ async function buildPipelineContext(projectId?: string): Promise<string> {
 
   try {
     const pipeline = await getProjectPipeline(projectId);
-    const gatesSummary = pipeline.gates.map((g) =>
-      `${g.gateId}: ${g.status} (confidence: ${g.confidence}%, gaps: ${g.gaps.length})`
-    ).join('\n');
-
-    return `\n\n--- Pipeline Status for project ${projectId} ---\n` +
-      `Overall confidence: ${pipeline.overallConfidence}%\n` +
-      `Gates:\n${gatesSummary}\n` +
-      `---\nConsider this pipeline context when answering questions about the project.`;
+    const gates = pipeline.gates.map((g) => `${g.gateId.split('_')[0]} ${g.status} ${g.confidence}% (${g.gaps.length} gaps)`);
+    return `\nProject ${projectId}: ${pipeline.overallConfidence}%. ${gates.join('; ')}`;
   } catch {
     return '';
   }
 }
 
+async function prepareChat(body: { projectId?: string; context?: string; message: string }) {
+  const { message, context = '' } = body;
+  const mentioned = /project[:\s]+([\w-]+)/i.exec(context) ?? /project[:\s]+([\w-]+)/i.exec(message);
+  const projectId = body.projectId ?? mentioned?.[1];
+  const needsPipeline = mentioned || /\b(pipeline|gates?|status|konfidenz|confidence|lücken|gaps)\b/i.test(message);
+  const system = context + (needsPipeline ? await buildPipelineContext(projectId) : '');
+  const messages: ChatMessage[] = [];
+  if (system) messages.push({ role: 'system', content: system });
+  messages.push({ role: 'user', content: message });
+  return { messages, projectId };
+}
+
 // GET /api/chat/config
 chatRouter.get('/config', async (_req, res, next) => {
   try {
-    const cfg = getLLMConfig();
-    res.json({
-      configured: !!cfg.apiKey,
-      model: cfg.model,
-      provider: cfg.provider,
-    });
+    res.json(await getLLMConfig());
   } catch (err) {
     next(err);
   }
@@ -44,23 +46,8 @@ chatRouter.get('/config', async (_req, res, next) => {
 // POST /api/chat/send
 chatRouter.post('/send', validate(chatSendSchema), async (req, res, next) => {
   try {
-    const { message, model, context } = req.body;
-
-    // Extract projectId from context or message for pipeline awareness
-    const projectIdMatch = (context ?? '').match(/project[:\s]+(\w+)/i)
-      ?? message.match(/project[:\s]+(\w+)/i);
-    const pipelineContext = await buildPipelineContext(projectIdMatch?.[1]);
-
-    const systemContent = (context ?? '') + pipelineContext;
-
-    const messages = [
-      ...(systemContent
-        ? [{ role: 'system' as const, content: systemContent }]
-        : []),
-      { role: 'user' as const, content: message },
-    ];
-
-    const result = await sendChatMessage(messages, model);
+    const { messages, projectId } = await prepareChat(req.body);
+    const result = await sendChatMessage(messages, req.body.model, { projectId, task: 'chat' });
 
     res.json({
       id: `msg-${Date.now()}`,
@@ -86,20 +73,7 @@ chatRouter.get('/models', async (_req, res, next) => {
 
 // POST /api/chat/stream — Server-Sent Events streaming endpoint
 chatRouter.post('/stream', validate(chatSendSchema), async (req, res) => {
-  const { message, model, context } = req.body;
-
-  const projectIdMatch = (context ?? '').match(/project[:\s]+(\w+)/i)
-    ?? message.match(/project[:\s]+(\w+)/i);
-  const pipelineContext = await buildPipelineContext(projectIdMatch?.[1]);
-
-  const systemContent = (context ?? '') + pipelineContext;
-
-  const messages = [
-    ...(systemContent
-      ? [{ role: 'system' as const, content: systemContent }]
-      : []),
-    { role: 'user' as const, content: message },
-  ];
+  const { messages, projectId } = await prepareChat(req.body);
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -108,7 +82,7 @@ chatRouter.post('/stream', validate(chatSendSchema), async (req, res) => {
   res.flushHeaders();
 
   try {
-    for await (const chunk of streamChatMessage(messages, model)) {
+    for await (const chunk of streamChatMessage(messages, req.body.model, { projectId, task: 'chat' })) {
       if (req.socket.destroyed) break;
       const payload = JSON.stringify({
         delta: chunk.delta,

@@ -1,4 +1,11 @@
 {
+  "gateEvaluated": "Gate-Prüfung abgeschlossen.",
+  "evaluateGate": "Gate erneut prüfen (bei G6 einschließlich KI-Prüfung)",
+  "llmTaskTokens": "Eingabe: {{input}} · Ausgabe: {{output}} Tokens",
+  "serverDefaultModel": "Server-Standard",
+  "chatSaveFailed": "Unterhaltung konnte nicht gespeichert werden.",
+  "chatSaveProject": "Unterhaltungen können im jeweiligen Projekt gespeichert werden.",
+  "llmEstimatedCalls": "Aufrufe mit geschätztem Tokenverbrauch: {{count}}",
   "projects": "Projekte",
   "hubSub": "Deine Apps und Projekte",
   "hubSubFull": "Von der Idee bis zum App Store — Schritt für Schritt",
